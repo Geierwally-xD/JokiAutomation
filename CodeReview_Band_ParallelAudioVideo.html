@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Review – JokiAutomation Änderungen</title>
+<style>
+:body { font-family: Segoe UI, Arial, sans-serif; margin: 0; background:#f4f6f8; color:#172b4d; }
+body { font-family: Segoe UI, Arial, sans-serif; margin: 0; background:#f4f6f8; color:#172b4d; }
+.header { background:#172b4d; color:white; padding:24px 32px; }
+.header h1 { margin:0 0 6px; font-size:26px; }
+.header p { margin:0; opacity:.85; }
+.container { max-width:1180px; margin:auto; padding:24px; }
+.summary { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px; }
+.card { background:white; border:1px solid #dfe3e8; border-radius:8px; padding:16px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+.card strong { display:block; font-size:24px; color:#0052cc; }
+.section { background:white; border:1px solid #dfe3e8; border-radius:8px; margin:14px 0; overflow:hidden; }
+.section h2 { margin:0; padding:14px 18px; background:#fafbfc; border-bottom:1px solid #dfe3e8; font-size:18px; }
+.section-body { padding:18px; }
+.marker { display:inline-block; border-radius:4px; padding:2px 7px; margin:1px 3px 1px 0; font:12px Consolas, monospace; }
+.marker-new { background:#e3fcef; color:#006644; border:1px solid #abdfc6; }
+.marker-change { background:#deebff; color:#0747a6; border:1px solid #b3d4ff; }
+.marker-remove { background:#ffebe6; color:#bf2600; border:1px solid #ffbdad; }
+.marker-risk { background:#fff0b3; color:#172b4d; border:1px solid #ffe380; }
+.marker-test { background:#eae6ff; color:#403294; border:1px solid #c0b6f2; }
+table { width:100%; border-collapse:collapse; }
+th,td { border:1px solid #dfe3e8; padding:8px 10px; text-align:left; vertical-align:top; }
+th { background:#f4f5f7; }
+code,pre { font-family:Consolas, monospace; }
+pre { background:#172b4d; color:#f4f5f7; padding:12px; border-radius:6px; overflow:auto; }
+.status-pass { color:#006644; font-weight:700; }
+.status-skipped { color:#7a5af8; font-weight:700; }
+.status-risk { color:#b35c00; font-weight:700; }
+ul { margin:8px 0 8px 20px; }
+.file { font-weight:700; }
+.small { color:#5e6c84; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>Code Review – JokiAutomation</h1>
+  <p>Review zusammengefasst aus der Änderungshistorie, Produktionscode, Tests und Hardwarevalidierung</p>
+</div>
+<div class="container">
+  <div class="summary">
+	<div class="card"><strong>Band</strong>Migration auf ParallelAudioVideo</div>
+	<div class="card"><strong>52</strong>Zieltests passed</div>
+	<div class="card"><strong>10</strong>Hardwaretests passed</div>
+	<div class="card"><strong>1</strong>Hauptänderungsziel: Szenenrouting</div>
+  </div>
+
+  <div class="section">
+	<h2>1. Änderungsübersicht</h2>
+	<div class="section-body">
+	  <table>
+		<tr><th>Bereich</th><th>Marker</th><th>Beschreibung</th><th>Risko</th></tr>
+		<tr><td class="file">Band-Migration</td><td><span class="marker marker-change">CHANGED</span></td><td>Band wurde von Legacy-CommandInterpreterAsync auf `ParallelAudioVideo` umgestellt. Audioprofil „Band“, Video-PiP-Aus, ATEM Laptop, PiP-Aus bleiben erhalten.</td><td><span class="marker marker-risk">MITTEL</span></td></tr>
+		<tr><td class="file">Predigt Dispatcher</td><td><span class="marker marker-change">CHANGED</span></td><td>Predigt wird als paralleles Audio-/Video-ScenePlan ausgeführt. Beide Tasks werden über `Task.WhenAll` zusammengeführt.</td><td><span class="marker marker-risk">MITTEL</span></td></tr>
+		<tr><td class="file">ExitCode-Behandlung</td><td><span class="marker marker-change">CHANGED</span></td><td>CLI-Erfolg wird ausschließlich bei ExitCode 0 angezeigt. Fehler zeigen den tatsächlichen ExitCode.</td><td><span class="marker marker-risk">NIEDRIG</span></td></tr>
+		<tr><td class="file">Legacy PositionControl</td><td><span class="marker marker-remove">REMOVED</span></td><td>Legacy-RasPi-Move-, Teach-, Calibration-, Button- und Test-Methoden sowie ungenutzte Konstanten wurden entfernt.</td><td><span class="marker marker-risk">NIEDRIG</span></td></tr>
+		<tr><td class="file">Predigt Fail-Safe</td><td><span class="marker marker-new">NEW</span></td><td>Fester Predigt-Fallback auf Profilindex 2 / Command 114 bei fehlender/nicht gültiger dynamischer Auflösung.</td><td><span class="marker marker-risk">MITTEL</span></td></tr>
+		<tr><td class="file">RasPi/SSH-Telemetrie</td><td><span class="marker marker-new">NEW</span></td><td>Lifecycle-Marker für Execute, SSH Connect, SSH Command und Exceptions ergänzt.</td><td><span class="marker marker-risk">NIEDRIG</span></td></tr>
+		<tr><td class="file">Vorfallklassifikation</td><td><span class="marker marker-new">NEW</span></td><td>`PREDIGT_AUDIO_CLASS= A/B` trennt Fehler vor und nach RasPiExecuteAsync.</td><td><span class="marker marker-risk">NIEDRIG</span></td></tr>
+	  </table>
+	</div>
+  </div>
+
+  <div class="section">
+	<h2>2. Produktionsdateien</h2>
+	<div class="section-body">
+	  <table>
+		<tr><th>Datei</th><th>Marker</th><th>Kernänderung</th></tr>
+		<tr><td class="file">JokiAutomation/Program.cs</td><td><span class="marker marker-change">CHANGED</span></td><td>Band in MigratedSceneAudioProfiles aufgenommen; `ExecuteBandVideoAsync` im VideoExecutor eingebunden; Parallelscene-Testfälle; CLI-Exittext korrigiert; Partial-Failure-Telemetrie.</td></tr>
+		<tr><td class="file">JokiAutomation/Form1.cs</td><td><span class="marker marker-change">CHANGED</span></td><td>Band-Videohook `PiP aus → Laptop → PiP aus`; Predigt-/PositionControl-Branch-Marker; Legacy-Position-/Calibration-/Testpfade deaktiviert oder entfernt.</td></tr>
+		<tr><td class="file">JokiAutomation/Form1.AudioProfile.cs</td><td><span class="marker marker-change">CHANGED</span></td><td>Predigt-Profil-Fallback 2/114; Audio-/Profile-/Execute-/Class-Marker; Simulationen für Pre-RasPi, RasPi-Timeout und ImmediateFailure.</td></tr>
+		<tr><td class="file">JokiAutomation/AudioMix.cs</td><td><span class="marker marker-change">CHANGED</span></td><td>Async Audioausführung wird in den ausführbaren RasPi-Pfad geführt.</td></tr>
+		<tr><td class="file">JokiAutomation/RasPi.Async.cs</td><td><span class="marker marker-change">CHANGED</span></td><td>30-s Timeoutpfad sowie Execute-Begin/Success/Fail-Telemetrie.</td></tr>
+		<tr><td class="file">JokiAutomation/RasPi.cs</td><td><span class="marker marker-change">CHANGED</span></td><td>SSH Connect-/Command-Logging; Connect-/Command-Ausnahme; keine Retry-Implementierung.</td></tr>
+		<tr><td class="file">JokiAutomation/PositionControl.cs</td><td><span class="marker marker-remove">REMOVED</span></td><td>Legacy-RasPi-Methoden entfernt; MoveToPosAsync und PTZ-Orchestrator erhalten.</td></tr>
+	  </table>
+	</div>
+  </div>
+
+  <div class="section">
+	<h2>3. Band-Migration – Vorher/Nachher</h2>
+	<div class="section-body">
+	  <table>
+		<tr><th>Vorher</th><th>Nachher</th></tr>
+		<tr>
+		  <td><pre>Band
+[S] PiP Disable
+[S] Audio Band
+[S] ATEM Laptop
+[S] PiP Disable</pre></td>
+		  <td><pre>Band
+[P]
+├─ Audio Band
+└─ Video
+   ├─ PiP Disable
+   ├─ ATEM Laptop
+   └─ PiP Disable
+[B] Task.WhenAll</pre></td>
+		</tr>
+	  </table>
+	  <p><span class="marker marker-change">CHANGED</span> `Band` ist jetzt in `MigratedSceneAudioProfiles` und wird über `ParallelAudioVideo` routed.</p>
+	  <p><span class="marker marker-change">CHANGED</span> `ExecuteBandVideoAsync` führt dieselbe dreistufige Videoabfolge aus.</p>
+	  <p><span class="marker marker-risk">RISIKO</span> ATEM/PiP und Audio laufen parallel; finaler Hardwarezustand muss durch Hardwaretests bestätigt werden.</p>
+	</div>
+  </div>
+
+  <div class="section">
+	<h2>4. Vorfallklassifikation</h2>
+	<div class="section-body">
+	  <p><span class="marker marker-new">NEW</span> <code>[PREDIGT_PROFILE_RESOLVED]</code> beweist: Profil 114 wurde erzeugt.</p>
+	  <p><span class="marker marker-new">NEW</span> <code>[PREDIGT_AUDIO_EXECUTE]</code> beweist: `AudioMix.ExecuteAudioAsync(114)` wurde erreicht.</p>
+	  <p><span class="marker marker-new">NEW</span> <code>[PREDIGT_AUDIO_CLASS] Class=A</code>: Fehler vor RasPiExecuteAsync.</p>
+	  <p><span class="marker marker-new">NEW</span> <code>[PREDIGT_AUDIO_CLASS] Class=B</code>: Fehler nach bzw. in RasPiExecuteAsync.</p>
+	  <pre>[PREDIGT_PROFILE_RESOLVED] Profile=Predigt ProfileIndex=2 CommandId=114
+[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID=114
+[RASPI_EXECUTE_BEGIN] Command=30 Id=114 TimeoutMs=30000
+[SSH_CONNECT_BEGIN]
+[SSH_COMMAND_BEGIN]
+[RASPI_EXECUTE_FAIL]</pre>
+	</div>
+  </div>
+
+  <div class="section">
+	<h2>5. SSH-/RasPi-Telemetrie</h2>
+	<div class="section-body">
+	  <table>
+		<tr><th>Marker</th><th>Bedeutung</th></tr>
+		<tr><td><code>[RASPI_EXECUTE_BEGIN]</code></td><td>RasPi-Executor wurde erreicht.</td></tr>
+		<tr><td><code>[RASPI_EXECUTE_SUCCESS]</code></td><td>RasPi-Ausführung erfolgreich.</td></tr>
+		<tr><td><code>[RASPI_EXECUTE_FAIL]</code></td><td>RasPi-Ausführung fehlgeschlagen inklusive Exception und Dauer.</td></tr>
+		<tr><td><code>[SSH_CONNECT_BEGIN/END]</code></td><td>SSH-Verbindungsphase und Dauer.</td></tr>
+		<tr><td><code>[SSH_COMMAND_BEGIN/END]</code></td><td>SSH-Befehl und ExitStatus.</td></tr>
+		<tr><td><code>[SSH_EXCEPTION]</code></td><td>Connect oder Command, Exception-Typ, Meldung und Dauer.</td></tr>
+	  </table>
+	</div>
+  </div>
+
+  <div class="section">
+	<h2>6. Tests</h2>
+	<div class="section-body">
+	  <table>
+		<tr><th>Testgruppe</th><th>Status</th><th>Ergebnis</th></tr>
+		<tr><td>ScenePlan/Dispatcher</td><td><span class="status-pass">PASS</span></td><td>Band und BandPlus-/Szenenrouting validiert.</td></tr>
+		<tr><td>RasPiExecuteAsync</td><td><span class="status-pass">PASS</span></td><td>ExitCodes, Timeout, ImmediateFailure und Cancellation abgedeckt.</td></tr>
+		<tr><td>Predigt-Audiosimulation</td><td><span class="status-pass">PASS</span></td><td>Success/Failure/Timeout/Pre-RasPi-Fälle abgedeckt.</td></tr>
+		<tr><td>Hardware.Scene</td><td><span class="status-pass">PASS</span></td><td>10 Hardwaretests in aktuellem Lauf bestanden.</td></tr>
+		<tr><td>Hardware.Audio</td><td><span class="status-pass">PASS</span></td><td>Hardware-Audio- und Szeneausführung erfolgreich.</td></tr>
+	  </table>
+	</div>
+  </div>
+
+  <div class="section">
+	<h2>7. Empfehlung</h2>
+	<div class="section-body">
+	  <p><span class="marker marker-test">TESTSTATUS</span> Hardwarefreie Tests: erfolgreich.</p>
+	  <p><span class="marker marker-test">HARDWARESTATUS</span> Hardwaretests: 10 Passed, 0 Failed.</p>
+	  <p><span class="marker marker-change">EMPFEHLUNG</span> Band-Migration kann freigegeben werden, sofern der reale ATEM-/RasPi-Hardwarezustand weiterhin stabil bleibt.</p>
+	  <p><span class="marker marker-risk">REST-RISIKO</span> Die 30-s-SSH-Timeoutphase und ATEM-/PiP-Kommunikation bleiben hardwarekritisch, wurden aber nicht weiter verändert.</p>
+	</div>
+  </div>
+</div>
+</body>
+</html>

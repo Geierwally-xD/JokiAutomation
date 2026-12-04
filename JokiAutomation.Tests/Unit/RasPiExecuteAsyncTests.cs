@@ -147,6 +147,60 @@ namespace JokiAutomation.Tests.Unit
         }
 
         [Test]
+        public void RasPiExecuteAsync_ConnectTimeout30s_ThrowsTimeoutWithoutRetry()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                FailureMode = FakeRasPiFailureMode.ConnectTimeout30s
+            };
+
+            RasPi sut = CreateSubject(fakeExecutor, out List<string> logs);
+
+            TimeoutException ex = Assert.ThrowsAsync<TimeoutException>(async () =>
+                await sut.RasPiExecuteAsync(30, 114, TimeSpan.FromMilliseconds(20)));
+
+            Assert.That(ex.Message, Does.Contain("connect timeout"));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+            Assert.That(logs.Any(log => log.Contains("[RASPI_EXECUTE_FAIL]") && log.Contains("TimeoutException")), Is.True);
+        }
+
+        [Test]
+        public void RasPiExecuteAsync_CommandTimeout30s_ThrowsTimeoutWithoutRetry()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                FailureMode = FakeRasPiFailureMode.CommandTimeout30s
+            };
+
+            RasPi sut = CreateSubject(fakeExecutor, out List<string> logs);
+
+            TimeoutException ex = Assert.ThrowsAsync<TimeoutException>(async () =>
+                await sut.RasPiExecuteAsync(30, 114, TimeSpan.FromMilliseconds(20)));
+
+            Assert.That(ex.Message, Does.Contain("command timeout"));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+            Assert.That(logs.Any(log => log.Contains("[RASPI_EXECUTE_FAIL]") && log.Contains("TimeoutException")), Is.True);
+        }
+
+        [Test]
+        public void RasPiExecuteAsync_ImmediateFailure_ReturnsBeforeTimeout()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                FailureMode = FakeRasPiFailureMode.ImmediateFailure
+            };
+
+            RasPi sut = CreateSubject(fakeExecutor, out List<string> logs);
+
+            InvalidOperationException ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await sut.RasPiExecuteAsync(30, 114, TimeSpan.FromSeconds(30)));
+
+            Assert.That(ex.Message, Does.Contain("immediate failure"));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+            Assert.That(logs.Any(log => log.Contains("[RASPI_EXECUTE_FAIL]")), Is.True);
+        }
+
+        [Test]
         public void RasPiExecuteAsync_Cancellation_PropagatesWithoutRetry()
         {
             var fakeExecutor = new FakeRasPiCommandExecutor

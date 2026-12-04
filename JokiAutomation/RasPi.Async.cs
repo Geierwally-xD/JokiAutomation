@@ -64,6 +64,8 @@ namespace JokiAutomation
 
                 LogRasPiMessage(
                     $"JokiAutomation\n[RASPI_SSH_SEND] Host='{ipAddress}' Command={command} ID={id}");
+                LogRasPiMessage(
+                    $"JokiAutomation\n[RASPI_EXECUTE_BEGIN] Command={command} Id={id} TimeoutMs={(int)effectiveTimeout.TotalMilliseconds}");
 
                 RasPiCommandExecutionResult result = await _commandExecutor.ExecuteAsync(
                     ipAddress,
@@ -102,10 +104,14 @@ namespace JokiAutomation
                 }
 
                 LogRasPiMessage(
+                    $"JokiAutomation\n[RASPI_EXECUTE_SUCCESS] Command={command} Id={id} DurationMs={stopwatch.ElapsedMilliseconds}");
+                LogRasPiMessage(
                     $"JokiAutomation\n[RASPI_ASYNC_END] Command={command} Position={id} ExitCode=0 DurationMs={stopwatch.ElapsedMilliseconds} PID={Process.GetCurrentProcess().Id} TID={Thread.CurrentThread.ManagedThreadId}");
             }
             catch (OperationCanceledException)
             {
+                LogRasPiMessage(
+                    $"JokiAutomation\n[RASPI_EXECUTE_FAIL] Command={command} Id={id} Exception=OperationCanceledException DurationMs={stopwatch.ElapsedMilliseconds}");
                 LogRasPiMessage(
                     $"RasPiExecuteAsync CANCELED: command={command}, id={id}, elapsed={stopwatch.ElapsedMilliseconds}ms");
                 throw;
@@ -116,6 +122,8 @@ namespace JokiAutomation
                     ? $" ExitCode={failed.ExitCode.Value}"
                     : string.Empty;
 
+                LogRasPiMessage(
+                    $"JokiAutomation\n[RASPI_EXECUTE_FAIL] Command={command} Id={id} Exception={ex.GetType().Name} Message={ex.Message} DurationMs={stopwatch.ElapsedMilliseconds}");
                 LogRasPiMessage(
                     $"JokiAutomation\n[RASPI_ASYNC_FAIL] Command={command} Position={id}{exitCodePart} Exception={ex.GetType().Name} Message={ex.Message} DurationMs={stopwatch.ElapsedMilliseconds} PID={Process.GetCurrentProcess().Id} TID={Thread.CurrentThread.ManagedThreadId}");
                 LogRasPiMessage(

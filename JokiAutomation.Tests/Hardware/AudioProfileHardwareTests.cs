@@ -85,6 +85,7 @@ namespace JokiAutomation.Tests.Hardware
         {
             new MigratedSceneCase("Predigt", "Predigt", 2),
             new MigratedSceneCase("Gebet", "Gottesdienst", 1),
+            new MigratedSceneCase("Band", "Band", 4),
             new MigratedSceneCase("BandMulti", "Band", 4),
             new MigratedSceneCase("LesungMulti", "Predigt", 2),
             new MigratedSceneCase("Text", "Text", 3)

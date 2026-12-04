@@ -16,6 +16,7 @@ namespace JokiAutomation.Tests.Unit
     {
         [TestCase("Predigt")]
         [TestCase("Gebet")]
+        [TestCase("Band")]
         [TestCase("BandMulti")]
         [TestCase("LesungMulti")]
         [TestCase("Text")]
@@ -58,6 +59,7 @@ namespace JokiAutomation.Tests.Unit
 
         [TestCase("Predigt")]
         [TestCase("Gebet")]
+        [TestCase("Band")]
         [TestCase("BandMulti")]
         [TestCase("LesungMulti")]
         [TestCase("Text")]
@@ -175,6 +177,253 @@ namespace JokiAutomation.Tests.Unit
                 Assert.That(legacyCalls, Is.EqualTo(0), $"{commandName} must not execute through the legacy path.");
                 Assert.That(audioCalls, Is.EqualTo(1), $"{commandName} audio must execute exactly once.");
                 Assert.That(videoCalls, Is.EqualTo(1), $"{commandName} video must execute exactly once.");
+            }
+            finally
+            {
+                await dispatcher.StopAsync().ConfigureAwait(false);
+            }
+        }
+
+        [Test]
+        public async Task Predigt_AudioFailure_VideoSuccess_ProducesPartialFailureExitCodeOne()
+        {
+            int audioCalls = 0;
+            int videoCalls = 0;
+
+            Guid sceneId = Guid.NewGuid();
+            Guid requestId = Guid.NewGuid();
+
+            ScenePlan ScenePlanner(SceneDispatchRequest request, CancellationToken cancellationToken)
+            {
+                PipelineCommand MakeCommand(CommandPipeline pipeline) => new PipelineCommand
+                {
+                    RequestId = requestId,
+                    SceneId = sceneId,
+                    Pipeline = pipeline,
+                    CommandName = "Predigt",
+                    Arguments = Array.Empty<string>(),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    CancellationToken = cancellationToken,
+                    ExternalRequestId = request.ExternalRequestId,
+                    ExecutorSource = request.Source
+                };
+
+                return new ScenePlan
+                {
+                    SceneId = sceneId,
+                    SceneName = "Predigt",
+                    ExecutionMode = SceneExecutionMode.ParallelAudioVideo,
+                    LegacyCommands = Array.Empty<PipelineCommand>(),
+                    AudioCommands = new[] { MakeCommand(CommandPipeline.Audio) },
+                    VideoCommands = new[] { MakeCommand(CommandPipeline.Video) },
+                    PositionCommands = Array.Empty<PipelineCommand>(),
+                    UiCommands = Array.Empty<PipelineCommand>()
+                };
+            }
+
+            Task<int> LegacyExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            Task<int> AudioExecutor(PipelineCommand command)
+            {
+                Interlocked.Increment(ref audioCalls);
+                return Task.FromResult(CommandExitCodes.CommandFailed);
+            }
+
+            Task<int> VideoExecutor(PipelineCommand command)
+            {
+                Interlocked.Increment(ref videoCalls);
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            Task<int> NotExpectedExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            var dispatcher = new CommandDispatcher(
+                ScenePlanner,
+                LegacyExecutor,
+                AudioExecutor,
+                VideoExecutor,
+                NotExpectedExecutor,
+                NotExpectedExecutor);
+
+            try
+            {
+                SceneDispatchResult result = await dispatcher.DispatchAsync(
+                    new SceneDispatchRequest
+                    {
+                        ExternalRequestId = "predigt-audio-failure-video-success",
+                        Source = "CLI",
+                        CommandName = "Predigt",
+                        Arguments = new[] { "Predigt" },
+                        WaitMode = CommandWaitMode.WaitForScene,
+                        CreatedAt = DateTimeOffset.UtcNow
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(result.State, Is.EqualTo(SceneExecutionState.PartiallyFailed));
+                Assert.That(result.ExitCode, Is.EqualTo(CommandExitCodes.CommandFailed));
+                Assert.That(audioCalls, Is.EqualTo(1));
+                Assert.That(videoCalls, Is.EqualTo(1));
+            }
+            finally
+            {
+                await dispatcher.StopAsync().ConfigureAwait(false);
+            }
+        }
+
+        [Test]
+        public async Task Predigt_AudioSuccess_VideoFailure_ProducesPartialFailureExitCodeOne()
+        {
+            Guid sceneId = Guid.NewGuid();
+            Guid requestId = Guid.NewGuid();
+
+            ScenePlan ScenePlanner(SceneDispatchRequest request, CancellationToken cancellationToken)
+            {
+                PipelineCommand MakeCommand(CommandPipeline pipeline) => new PipelineCommand
+                {
+                    RequestId = requestId,
+                    SceneId = sceneId,
+                    Pipeline = pipeline,
+                    CommandName = "Predigt",
+                    Arguments = Array.Empty<string>(),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    CancellationToken = cancellationToken,
+                    ExternalRequestId = request.ExternalRequestId,
+                    ExecutorSource = request.Source
+                };
+
+                return new ScenePlan
+                {
+                    SceneId = sceneId,
+                    SceneName = "Predigt",
+                    ExecutionMode = SceneExecutionMode.ParallelAudioVideo,
+                    LegacyCommands = Array.Empty<PipelineCommand>(),
+                    AudioCommands = new[] { MakeCommand(CommandPipeline.Audio) },
+                    VideoCommands = new[] { MakeCommand(CommandPipeline.Video) },
+                    PositionCommands = Array.Empty<PipelineCommand>(),
+                    UiCommands = Array.Empty<PipelineCommand>()
+                };
+            }
+
+            Task<int> AudioExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            Task<int> VideoExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.CommandFailed);
+            }
+
+            Task<int> SuccessExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            var dispatcher = new CommandDispatcher(
+                ScenePlanner,
+                SuccessExecutor,
+                AudioExecutor,
+                VideoExecutor,
+                SuccessExecutor,
+                SuccessExecutor);
+
+            try
+            {
+                SceneDispatchResult result = await dispatcher.DispatchAsync(
+                    new SceneDispatchRequest
+                    {
+                        ExternalRequestId = "predigt-audio-success-video-failure",
+                        Source = "CLI",
+                        CommandName = "Predigt",
+                        Arguments = new[] { "Predigt" },
+                        WaitMode = CommandWaitMode.WaitForScene,
+                        CreatedAt = DateTimeOffset.UtcNow
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(result.State, Is.EqualTo(SceneExecutionState.PartiallyFailed));
+                Assert.That(result.ExitCode, Is.EqualTo(CommandExitCodes.CommandFailed));
+            }
+            finally
+            {
+                await dispatcher.StopAsync().ConfigureAwait(false);
+            }
+        }
+
+        [Test]
+        public async Task Predigt_AudioAndVideoFailure_ProducesFailedExitCodeOne()
+        {
+            Guid sceneId = Guid.NewGuid();
+            Guid requestId = Guid.NewGuid();
+
+            ScenePlan ScenePlanner(SceneDispatchRequest request, CancellationToken cancellationToken)
+            {
+                PipelineCommand MakeCommand(CommandPipeline pipeline) => new PipelineCommand
+                {
+                    RequestId = requestId,
+                    SceneId = sceneId,
+                    Pipeline = pipeline,
+                    CommandName = "Predigt",
+                    Arguments = Array.Empty<string>(),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    CancellationToken = cancellationToken,
+                    ExternalRequestId = request.ExternalRequestId,
+                    ExecutorSource = request.Source
+                };
+
+                return new ScenePlan
+                {
+                    SceneId = sceneId,
+                    SceneName = "Predigt",
+                    ExecutionMode = SceneExecutionMode.ParallelAudioVideo,
+                    LegacyCommands = Array.Empty<PipelineCommand>(),
+                    AudioCommands = new[] { MakeCommand(CommandPipeline.Audio) },
+                    VideoCommands = new[] { MakeCommand(CommandPipeline.Video) },
+                    PositionCommands = Array.Empty<PipelineCommand>(),
+                    UiCommands = Array.Empty<PipelineCommand>()
+                };
+            }
+
+            Task<int> FailureExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.CommandFailed);
+            }
+
+            Task<int> SuccessExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            var dispatcher = new CommandDispatcher(
+                ScenePlanner,
+                SuccessExecutor,
+                FailureExecutor,
+                FailureExecutor,
+                SuccessExecutor,
+                SuccessExecutor);
+
+            try
+            {
+                SceneDispatchResult result = await dispatcher.DispatchAsync(
+                    new SceneDispatchRequest
+                    {
+                        ExternalRequestId = "predigt-audio-video-failure",
+                        Source = "CLI",
+                        CommandName = "Predigt",
+                        Arguments = new[] { "Predigt" },
+                        WaitMode = CommandWaitMode.WaitForScene,
+                        CreatedAt = DateTimeOffset.UtcNow
+                    },
+                    CancellationToken.None).ConfigureAwait(false);
+
+                Assert.That(result.State, Is.EqualTo(SceneExecutionState.Failed));
+                Assert.That(result.ExitCode, Is.EqualTo(CommandExitCodes.CommandFailed));
             }
             finally
             {

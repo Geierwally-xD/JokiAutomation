@@ -113,52 +113,9 @@ namespace JokiAutomation
         }
 
         /// <summary>
-        /// Move camcorder to specified position
-        /// </summary>
-        /// <param name="ID">Position ID to move to (0-based index)</param>
-        public void movePC(int ID)
-        {
-            if (_isPtzMode && _canonPtzController != null)
-            {
-                int canonPreset = MapRaspiPositionToCanonPreset(ID);
-                SharedPresetState.SetLastPreset(canonPreset);
-                Task.Run(async () => await _canonPtzController.RecallPresetAsync(canonPreset));
-            }
-            else
-            {
-                _rasPi.rasPiExecute(PC_MOVE, ID);
-            }
-        }
-
-        /// <summary>
         /// Teach current camcorder position
         /// </summary>
         /// <param name="ID">Position ID to store (0-19 for regular positions, 20 for null position)</param>
-        public void teachPC(int ID)
-        {
-            if (_isPtzMode && _canonPtzController != null)
-            {
-                int presetNumber = MapRaspiPositionToCanonPreset(ID);
-                _PCForm._logDat.sendInfoMessage($"PositionControl\nSpeichere Canon PTZ Preset {presetNumber}...");
-                
-                Task.Run(async () =>
-                {
-                    var result = await _canonPtzController.StorePresetAsync(presetNumber);
-                    if (result.Success)
-                    {
-                        _PCForm._logDat.sendInfoMessage($"PositionControl\n✓ Preset {presetNumber} gespeichert");
-                    }
-                    else
-                    {
-                        _PCForm._logDat.sendInfoMessage($"PositionControl\n✗ Fehler: {result.Message}");
-                    }
-                });
-            }
-            else
-            {
-                _rasPi.rasPiExecute(PC_TEACH, ID);
-            }
-        }
 
         /// <summary>
         /// Teach camcorder position with user feedback
@@ -218,36 +175,8 @@ namespace JokiAutomation
             }
             else
             {
-                // Legacy RasPi-Modus
-                _rasPi.rasPiExecute(PC_TEACH, ID);
-                if (ID < 20)
-                {
-                    _PCForm._logDat.sendInfoMessage("PositionControl\nPosition " + ID + " speichern - JA oder Position ändern - NEIN");
-                    System.Threading.Thread.Sleep(100);
-                    System.Windows.Forms.DialogResult dialogResult = System.Windows.Forms.MessageBox.Show("Position ändern?", "Positionsverwaltung", System.Windows.Forms.MessageBoxButtons.YesNo);
-                    if (dialogResult == System.Windows.Forms.DialogResult.Yes)
-                    {
-                        _PCForm.listBoxCamPosControl.SelectedIndex = ID;
-                        _PCForm.listBoxCamPosControl.Focus();
-                    }
-                }
+                _PCForm._logDat.sendInfoMessage("PositionControl\nLegacy RasPi-PositionControl deaktiviert: Teach ist nur im PTZ-Modus verfügbar");
             }
-        }
-
-        /// <summary>
-        /// Calibrate magnetometer sensor
-        /// Initiates calibration procedure for position sensing
-        /// Note: Only available in Raspberry Pi mode, not supported for Canon PTZ
-        /// </summary>
-        /// <param name="ID">Calibration mode ID (1=magnetometer, 2=gyroscope)</param>
-        public void calibratePC(int ID)
-        {
-            if (_isPtzMode)
-            {
-                _PCForm._logDat.sendInfoMessage("JokiAutomation\nKalibrierung nicht verfügbar im PTZ-Modus");
-                return;
-            }
-            _rasPi.rasPiExecute(PC_CALIBRATE, ID);
         }
 
         // ── PTZ movement tracking ─────────────────────────────────────────────
@@ -528,59 +457,6 @@ namespace JokiAutomation
         }
 
         /// <summary>
-        /// Handle move button press for manual position control
-        /// Allows manual joystick-style movement control
-        /// </summary>
-        /// <param name="ID">Button ID (1=up, 2=down, 3=left, 4=right, 5=released)</param>
-        public void moveButtonPressed(int ID)
-        {
-            if (_isPtzMode && _canonPtzController != null)
-            {
-                Task.Run(async () =>
-                {
-                    switch (ID)
-                    {
-                        case PC_BUTTON_UP:
-                            await _canonPtzController.StartTiltUpAsync();
-                            break;
-                        case PC_BUTTON_DOWN:
-                            await _canonPtzController.StartTiltDownAsync();
-                            break;
-                        case PC_BUTTON_LEFT:
-                            await _canonPtzController.StartPanLeftAsync();
-                            break;
-                        case PC_BUTTON_RIGHT:
-                            await _canonPtzController.StartPanRightAsync();
-                            break;
-                        case PC_BUTTON_RELEASED:
-                            await _canonPtzController.StopAllAsync();
-                            break;
-                    }
-                });
-            }
-            else
-            {
-                _rasPi.rasPiExecute(PC_MOVE_BUTTON, ID);
-            }
-        }
-
-        /// <summary>
-        /// Execute position control test program
-        /// Moves camcorder through top five positions in list for testing
-        /// Note: Only available in Raspberry Pi mode
-        /// </summary>
-        /// <param name="ID">Test program ID (0=basic test, 1=advanced test with view switching)</param>
-        public void testProgram(int ID)
-        {
-            if (_isPtzMode)
-            {
-                _PCForm._logDat.sendInfoMessage("JokiAutomation\nTestprogramm nicht verfügbar im PTZ-Modus");
-                return;
-            }
-            _rasPi.rasPiExecute(PC_TEST_PROGRAM, ID);
-        }
-
-        /// <summary>
         /// Release all resources used by the PositionControl
         /// </summary>
         public void Dispose()
@@ -611,27 +487,7 @@ namespace JokiAutomation
 
         // Private command constants
         private const int PC_MOVE = 40;            // Position control move to position
-        private const int PC_TEACH = 41;           // Position control teach position
-        private const int PC_CALIBRATE = 42;       // Position control calibration
-        private const int PC_MOVE_BUTTON = 43;     // Move button pressed (ID: 1=up, 2=down, 3=left, 4=right, 5=released)
-        private const int PC_TEST_PROGRAM = 44;    // Position control test program (moves to top five positions)
         private const int PC_SEQUENCE = 52;        // Position control sequence with camera/audio switching
-
-        // Public button constants
-        /// <summary>Move up button pressed</summary>
-        public const int PC_BUTTON_UP = 1;
-        
-        /// <summary>Move down button pressed</summary>
-        public const int PC_BUTTON_DOWN = 2;
-        
-        /// <summary>Move left button pressed</summary>
-        public const int PC_BUTTON_LEFT = 3;
-        
-        /// <summary>Move right button pressed</summary>
-        public const int PC_BUTTON_RIGHT = 4;
-        
-        /// <summary>Move button released</summary>
-        public const int PC_BUTTON_RELEASED = 5;
 
         private static RasPi _rasPi = new RasPi(); // Raspberry Pi functionality
         private ICanonPtzController _canonPtzController; // Canon PTZ camera controller

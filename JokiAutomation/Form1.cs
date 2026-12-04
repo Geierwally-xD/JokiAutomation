@@ -1241,58 +1241,20 @@ namespace JokiAutomation
                                     throw new InvalidOperationException($"Nicht unterstützter PositionControl-Kameracode: {profileMapping.CameraCode}");
                             }
 
-                            // Resolve ListBox position index
-                            int seqPositionId = -1;
-                            for (int i = 0; i < listBoxCamPosControl.Items.Count; i++)
-                            {
-                                if (commands[2] == listBoxCamPosControl.Items[i].ToString())
-                                {
-                                    seqPositionId = i;
-                                    break;
-                                }
-                            }
-
-                            if (seqPositionId < 0)
-                            {
-                                _logDat?.sendInfoMessage(
-                                    $"JokiAutomation\nPositionControl: Position '{commands[2]}' nicht in ListBox gefunden");
-                                break;
-                            }
-
                             if (IsActivePtzPositionControlMode())
                             {
+                                // Phase 2G: temporary instrumentation-only marker to prove branch
+                                // selection at runtime. Does not alter behaviour.
+                                LogData.LogLifecycle(ResolveLifecycleMode(), "POSITIONCONTROL_PTZ_BRANCH_ENTER",
+                                    $"Position={commands[2]} Profile={commands[3]}");
                                 await ExecutePositionControlPtzAsync(commands[2], commands[3]);
                             }
                             else
                             {
-                                // ── Legacy RasPi path ──────────────────────────
-                                // Switch ATEM before movement (legacy behaviour preserved)
-                                await SwitchATEMInputAsync(movementInput);
-                                DisablePictureInPicture();
-
-                                int maxWaitMs    = 80000;
-                                int waitInterval = 100;
-                                int elapsedMs    = 0;
-
-                                // Nur Position fahren. Die Bildumschaltung wird hier zentral gesteuert,
-                                // dadurch kein nachträgliches Zurückschalten auf K/G durch RasPi-Sequenz.
-                                _positionControl?.moveToPos(seqPositionId);
-                                while (_positionControl != null && _positionControl.IsMoving() && elapsedMs < maxWaitMs)
-                                {
-                                    Thread.Sleep(waitInterval);
-                                    elapsedMs += waitInterval;
-                                    Application.DoEvents();
-                                }
-
-                                if (elapsedMs >= maxWaitMs)
-                                    _logDat?.sendInfoMessage("JokiAutomation\nWARNUNG: Position Control Timeout nach 80s");
-                                else
-                                    _logDat?.sendInfoMessage($"JokiAutomation\nPosition Control abgeschlossen nach {elapsedMs}ms");
-
-                                // Nach der Positionierung auf die Ziel-PTZ-Kamera zurückschalten,
-                                // nicht erneut auf die Ausweichkamera.
-                                await SwitchATEMInputAsync(finalInput);
-                                DisablePictureInPicture();
+                                _logDat?.sendInfoMessage(
+                                    "JokiAutomation\nPositionControl Legacy-RasPi-Zweig entfernt: PositionControl nur im aktiven PTZ-Modus verfügbar.");
+                                exitCode = CommandExitCodes.CommandFailed;
+                                return exitCode;
                             }
                         }
                         else
@@ -1893,14 +1855,9 @@ namespace JokiAutomation
         // eventhandler position control calibrate
         private void calibrate_Click(object sender, EventArgs e)
         {
-            _requestedFunction = FUNCTION_CALIBRATE_MAGNETOMETER;
+            _requestedFunction = 0;
             richTextBox3.Clear();
-
-            if (loginUser("Admin")) // ✅ Kein == true
-            {
-                _positionControl?.calibratePC(1);
-                _requestedFunction = 0;
-            }
+            _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-PositionControl deaktiviert: Kalibrierung ist nicht mehr verfügbar.");
         }
 
         // eventhandler reset button position control 
@@ -2015,8 +1972,8 @@ namespace JokiAutomation
             switch (_requestedFunction)
             {
                 case FUNCTION_CALIBRATE_MAGNETOMETER:
-                    _positionControl?.calibratePC(1);
                     _requestedFunction = 0;
+                    _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-PositionControl deaktiviert: Kalibrierung ist nicht mehr verfügbar.");
                     break;
                 case FUNCTION_TEACH_AUDIO:
                     _audioMix?.teachAudio(listBox4.SelectedIndex);
@@ -2030,8 +1987,8 @@ namespace JokiAutomation
                     _positionControl?.teachPos(listBoxCamPosControl.SelectedIndex);
                     break;
                 case FUNCTION_CALIBRATE_GYROSCOPE:
-                    _positionControl?.calibratePC(2);
                     _requestedFunction = 0;
+                    _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-PositionControl deaktiviert: Gyroskop-Kalibrierung ist nicht mehr verfügbar.");
                     break;
                 case FUNCTION_TEACH_NULL_POSITION:
                     _positionControl?.teachPos(NULL_POSITION_INDEX);
@@ -2077,7 +2034,7 @@ namespace JokiAutomation
             }
             else
             {
-                _positionControl.moveButtonPressed(PositionControl.PC_BUTTON_UP);
+                _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-Motorsteuerung deaktiviert: moveUp nur im aktiven PTZ-Modus verfügbar.");
             }
         }
 
@@ -2090,7 +2047,7 @@ namespace JokiAutomation
             }
             else
             {
-                _positionControl.moveButtonPressed(PositionControl.PC_BUTTON_DOWN);
+                _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-Motorsteuerung deaktiviert: moveDown nur im aktiven PTZ-Modus verfügbar.");
             }
         }
 
@@ -2103,7 +2060,7 @@ namespace JokiAutomation
             }
             else
             {
-                _positionControl.moveButtonPressed(PositionControl.PC_BUTTON_LEFT);
+                _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-Motorsteuerung deaktiviert: moveLeft nur im aktiven PTZ-Modus verfügbar.");
             }
         }
 
@@ -2116,7 +2073,7 @@ namespace JokiAutomation
             }
             else
             {
-                _positionControl.moveButtonPressed(PositionControl.PC_BUTTON_RIGHT);
+                _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-Motorsteuerung deaktiviert: moveRight nur im aktiven PTZ-Modus verfügbar.");
             }
         }
 
@@ -2129,19 +2086,19 @@ namespace JokiAutomation
             }
             else
             {
-                _positionControl.moveButtonPressed(PositionControl.PC_BUTTON_RELEASED);
+                _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-Motorsteuerung deaktiviert: moveDone nur im aktiven PTZ-Modus verfügbar.");
             }
         }
         // eventhandler test position control moves to top five positions in list
         private void testPos_Click(object sender, EventArgs e)
         {
-            _positionControl.testProgram(0); // test program 1 move to first five positions with cam 1 view
+            _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-PositionControl deaktiviert: Testprogramm ist nicht mehr verfügbar.");
         }
 
         // eventhandler advanced test program 1 move to top five positions with switching cam 1, cam 2, gopro, laptop and sound profiles
         private void testPosSwitch_Click(object sender, EventArgs e)
         {
-            _positionControl.testProgram(1);
+            _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-PositionControl deaktiviert: Testprogramm (Switch) ist nicht mehr verfügbar.");
         }
 
         // zoom value changed
@@ -2661,14 +2618,13 @@ private void moveCamPos_Click(object sender, EventArgs e)
                 _logDat?.sendInfoMessage("JokiAutomation\nBitte prüfen Sie die Kamera-Verbindung");
                 return;
             }
+
             _logDat?.sendInfoMessage($"JokiAutomation\nBewege PTZ-Kamera zu Position {selectedPosition}: {positionName}");
-        }
-        else
-        {
-            _logDat?.sendInfoMessage($"JokiAutomation\nBewege RasPi-Motor zu Position {selectedPosition}: {positionName}");
+            _positionControl.moveToPos(selectedPosition);
+            return;
         }
 
-        _positionControl.moveToPos(selectedPosition);
+        _logDat?.sendInfoMessage("JokiAutomation\nLegacy RasPi-Motorsteuerung deaktiviert: manuelles PositionControl nur im aktiven PTZ-Modus verfügbar.");
     }
     catch (Exception ex)
     {
@@ -3078,10 +3034,21 @@ private async Task SwitchATEMInputAsync(
 /// </summary>
 internal async Task ExecutePredigtVideoAsync()
 {
+    _logDat?.sendInfoMessage("[PREDIGT_VIDEO_BEGIN]");
+
+    _logDat?.sendInfoMessage("[PREDIGT_PIP_DISABLE_BEGIN]");
     await DisablePictureInPictureAsync();
+    _logDat?.sendInfoMessage("[PREDIGT_PIP_DISABLE_END]");
+
+    _logDat?.sendInfoMessage("[PREDIGT_ATEM_SWITCH_BEGIN] Input=CanonPtzPreacher HDMI=4");
     await SwitchATEMInputAsync(ATEMInput.CanonPtzPreacher);
-    // Ensure final state stays PiP-off after source switch.
+    _logDat?.sendInfoMessage("[PREDIGT_ATEM_SWITCH_END]");
+
+    _logDat?.sendInfoMessage("[PREDIGT_PIP_DISABLE_BEGIN] Phase=Final");
     await DisablePictureInPictureAsync();
+    _logDat?.sendInfoMessage("[PREDIGT_PIP_DISABLE_END] Phase=Final");
+
+    _logDat?.sendInfoMessage("[PREDIGT_VIDEO_END] ExitCode=0");
 }
 
 /// <summary>
@@ -3174,6 +3141,15 @@ internal Task ExecuteSceneVideoAsync(string commandName, IReadOnlyList<string> a
 /// change SwitchATEMInputAsync's existing error handling: ATEM exceptions remain logged internally
 /// and are not rethrown here.
 /// </summary>
+internal async Task ExecuteBandVideoAsync()
+{
+    _logDat?.sendInfoMessage("JokiAutomation\n[VISUAL_PIPE] Diashow/PiP sofort ausblenden (Band)");
+    await DisablePictureInPictureAsync();
+    await SwitchATEMInputAsync(ATEMInput.Laptop);
+    await DisablePictureInPictureAsync();
+    _logDat?.sendInfoMessage("JokiAutomation\n[PIPE_PARALLEL] VisualCompleted RequestId='" + _activeCommandRequestId.Value + "' Command='Band'");
+}
+
 internal async Task ExecuteTextVideoAsync()
 {
     await DisablePictureInPictureAsync();

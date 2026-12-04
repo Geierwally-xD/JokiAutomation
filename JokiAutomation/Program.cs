@@ -43,6 +43,14 @@ namespace JokiAutomation
         static void Main(string[] args)
         {
             string[] safeArgs = args ?? new string[0];
+            string[] simAudioArgs = safeArgs
+                .Where(arg => arg != null && arg.StartsWith("--SimAudio", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            safeArgs = safeArgs
+                .Where(arg => arg == null || !arg.StartsWith("--SimAudio", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            Form1.ConfigurePredigtAudioSimulation(simAudioArgs);
+
             bool isCliMode = safeArgs.Length >= 1;
             string mode = isCliMode ? "CLI" : "GUI";
 
@@ -500,14 +508,29 @@ namespace JokiAutomation
 
                 Thread.Sleep(500);
 
-                if (commandFailed)
-                {
-                    logData.sendInfoMessage($"=== Kommando FEHLGESCHLAGEN: {commandError} ===");
-                }
-                else
+                commandSucceeded = commandExitCode == CommandExitCodes.Success;
+
+                if (commandSucceeded)
                 {
                     logData.sendInfoMessage("=== Kommando erfolgreich abgeschlossen ===");
                 }
+                else
+                {
+                    string errorDetail = commandFailed && !string.IsNullOrWhiteSpace(commandError)
+                        ? $": {commandError}"
+                        : string.Empty;
+                    logData.sendInfoMessage($"=== Kommando FEHLGESCHLAGEN (ExitCode={commandExitCode}{errorDetail}) ===");
+                }
+
+                commandFailed = !commandSucceeded;
+                if (commandFailed && string.IsNullOrWhiteSpace(commandError))
+                {
+                    commandError = $"ExitCode={commandExitCode}";
+                }
+
+                // Keep this lifecycle event separate from the human-readable summary:
+                // it must reflect the final exit code, not only exception/drain flags.
+                LogData.LogLifecycle("CLI", "CLI_RESULT", $"Command=<{EscapeForLifecycle(commandName)}> ExitCode={commandExitCode} Success={commandSucceeded}");
 
                 logData.sendInfoMessage("=================================================");
 
@@ -833,6 +856,7 @@ namespace JokiAutomation
             {
                 ["Predigt"] = "Predigt",
                 ["Gebet"] = "Gottesdienst",
+                ["Band"] = "Band",
                 ["BandMulti"] = "Band",
                 ["LesungMulti"] = "Predigt",
                 ["Text"] = "Text"
@@ -873,6 +897,12 @@ namespace JokiAutomation
             if (string.Equals(command?.CommandName, "Text", StringComparison.OrdinalIgnoreCase))
             {
                 await form.ExecuteTextVideoAsync().ConfigureAwait(false);
+                return CommandExitCodes.Success;
+            }
+
+            if (string.Equals(command?.CommandName, "Band", StringComparison.OrdinalIgnoreCase))
+            {
+                await form.ExecuteBandVideoAsync().ConfigureAwait(false);
                 return CommandExitCodes.Success;
             }
 
@@ -3707,6 +3737,18 @@ namespace JokiAutomation
                     int? videoExitCode = GetExitCodeForPipeline(CommandPipeline.Video);
                     int? positionExitCode = GetExitCodeForPipeline(CommandPipeline.Position);
                     int? uiExitCode = GetExitCodeForPipeline(CommandPipeline.Ui);
+
+                    if (string.Equals(SceneName, "Predigt", StringComparison.OrdinalIgnoreCase)
+                        && state == SceneExecutionState.PartiallyFailed)
+                    {
+                        string audioStatus = audioExitCode == CommandExitCodes.Success ? "Success" : "Failed";
+                        string videoStatus = videoExitCode == CommandExitCodes.Success ? "Success" : "Failed";
+                        LogData.LogLifecycle("DISPATCHER", "PREDIGT_PARTIAL_FAILURE",
+                            $"SceneId={SceneId} ExternalRequestId={ExternalRequestId} AudioStatus={audioStatus} VideoStatus={videoStatus} ExitCode={exitCode}");
+                    }
+
+                    LogData.LogLifecycle("DISPATCHER", "DISPATCH_END",
+                        $"SceneId={SceneId} ExternalRequestId={ExternalRequestId} Scene={SceneName} State={state} FinalExitCode={exitCode} AudioExitCode={FormatPipelineExitCode(audioExitCode)} VideoExitCode={FormatPipelineExitCode(videoExitCode)} PositionExitCode={FormatPipelineExitCode(positionExitCode)} LegacyExitCode={FormatPipelineExitCode(legacyExitCode)} UiExitCode={FormatPipelineExitCode(uiExitCode)} ElapsedMs={_sceneStopwatch.ElapsedMilliseconds}");
 
                     LogData.LogLifecycle("DISPATCHER", "SCENE_END",
                         $"SceneId={SceneId} ExternalRequestId={ExternalRequestId} Scene={SceneName} State={state} ExitCode={exitCode} LegacyExitCode={FormatPipelineExitCode(legacyExitCode)} AudioExitCode={FormatPipelineExitCode(audioExitCode)} VideoExitCode={FormatPipelineExitCode(videoExitCode)} PositionExitCode={FormatPipelineExitCode(positionExitCode)} UiExitCode={FormatPipelineExitCode(uiExitCode)} ElapsedMs={_sceneStopwatch.ElapsedMilliseconds}");

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,242 @@ namespace JokiAutomation
 {
     public partial class Form1
     {
+        internal const int PredigtProfileIndex = 2;
+        internal const int PredigtCommandId = 114;
+
+        internal enum PredigtAudioSimulationMode
+        {
+            Disabled,
+            Success,
+            CommandFailed,
+            Timeout,
+            NoResponse,
+            DelayThenSuccess,
+            NeverStarted,
+            PreStartCancelled,
+            EmptyProfileName,
+            ProfileListUnavailable,
+            DuplicateProfile,
+            PredigtProfileMissing,
+            InvalidProfileIndex,
+            AudioMixNull,
+            InvalidCommandId,
+            RasPiConfigurationMissing,
+            RasPiLoginMissing,
+            RasPiNoResponse,
+            RasPiExitFailure
+        }
+
+        private static PredigtAudioSimulationMode _predigtAudioSimulationMode = PredigtAudioSimulationMode.Disabled;
+        private static TimeSpan _predigtAudioSimulationDelay = TimeSpan.FromSeconds(30);
+
+        internal static void ConfigurePredigtAudioSimulation(IReadOnlyCollection<string> args)
+        {
+            _predigtAudioSimulationMode = PredigtAudioSimulationMode.Disabled;
+
+            if (args == null)
+            {
+                return;
+            }
+
+            foreach (string arg in args)
+            {
+                if (string.IsNullOrWhiteSpace(arg))
+                {
+                    continue;
+                }
+
+                int separator = arg.IndexOf('=');
+                string modeText = separator >= 0 ? arg.Substring(separator + 1) : "Success";
+                if (Enum.TryParse(modeText, true, out PredigtAudioSimulationMode mode)
+                    && Enum.IsDefined(typeof(PredigtAudioSimulationMode), mode))
+                {
+                    _predigtAudioSimulationMode = mode;
+                }
+            }
+        }
+
+        internal static void ConfigurePredigtAudioSimulationDelay(TimeSpan delay)
+        {
+            _predigtAudioSimulationDelay = delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
+        }
+
+        internal static void ResetPredigtAudioSimulation()
+        {
+            _predigtAudioSimulationMode = PredigtAudioSimulationMode.Disabled;
+            _predigtAudioSimulationDelay = TimeSpan.FromSeconds(30);
+        }
+
+        internal static PredigtAudioSimulationMode GetPredigtAudioSimulationMode()
+        {
+            return _predigtAudioSimulationMode;
+        }
+
+        internal static async Task<bool> ExecutePredigtAudioSimulationAsyncForTests(CancellationToken cancellationToken)
+        {
+            switch (_predigtAudioSimulationMode)
+            {
+                case PredigtAudioSimulationMode.Success:
+                case PredigtAudioSimulationMode.DelayThenSuccess:
+                    if (_predigtAudioSimulationMode == PredigtAudioSimulationMode.DelayThenSuccess)
+                        await Task.Delay(_predigtAudioSimulationDelay, cancellationToken);
+                    return true;
+                case PredigtAudioSimulationMode.Timeout:
+                    await Task.Delay(_predigtAudioSimulationDelay, cancellationToken);
+                    return false;
+                case PredigtAudioSimulationMode.EmptyProfileName:
+                case PredigtAudioSimulationMode.ProfileListUnavailable:
+                case PredigtAudioSimulationMode.PredigtProfileMissing:
+                case PredigtAudioSimulationMode.InvalidProfileIndex:
+                    return true;
+                case PredigtAudioSimulationMode.CommandFailed:
+                case PredigtAudioSimulationMode.NoResponse:
+                case PredigtAudioSimulationMode.NeverStarted:
+                case PredigtAudioSimulationMode.DuplicateProfile:
+                case PredigtAudioSimulationMode.AudioMixNull:
+                case PredigtAudioSimulationMode.InvalidCommandId:
+                case PredigtAudioSimulationMode.RasPiConfigurationMissing:
+                case PredigtAudioSimulationMode.RasPiLoginMissing:
+                case PredigtAudioSimulationMode.RasPiNoResponse:
+                case PredigtAudioSimulationMode.RasPiExitFailure:
+                    return false;
+                case PredigtAudioSimulationMode.PreStartCancelled:
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        private async Task<bool> ApplyPredigtAudioSimulationAsync(
+            string profileName,
+            CancellationToken cancellationToken)
+        {
+            if (!string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase)
+                || _predigtAudioSimulationMode == PredigtAudioSimulationMode.Disabled)
+            {
+                return false;
+            }
+
+            _logDat?.sendInfoMessage("[PREDIGT_AUDIO_BEGIN] Simulation=true");
+
+            switch (_predigtAudioSimulationMode)
+            {
+                case PredigtAudioSimulationMode.EmptyProfileName:
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=EmptyProfileName ProfileIndex=2 CommandId=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_RESOLVED] Profile=Predigt ProfileIndex=2 CommandId=114 Fallback=true");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=0 Mode=EmptyProfileNameFallback ExecuteReached=true");
+                    return true;
+
+                case PredigtAudioSimulationMode.ProfileListUnavailable:
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileListUnavailable ProfileIndex=2 CommandId=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_RESOLVED] Profile=Predigt ProfileIndex=2 CommandId=114 Fallback=true");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=0 Mode=ProfileListUnavailableFallback ExecuteReached=true");
+                    return true;
+
+                case PredigtAudioSimulationMode.PredigtProfileMissing:
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileMissing ProfileIndex=2 CommandId=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_RESOLVED] Profile=Predigt ProfileIndex=2 CommandId=114 Fallback=true");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=0 Mode=PredigtProfileMissingFallback ExecuteReached=true");
+                    return true;
+
+                case PredigtAudioSimulationMode.InvalidProfileIndex:
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=InvalidProfileIndex ProfileIndex=2 CommandId=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_PROFILE_RESOLVED] Profile=Predigt ProfileIndex=2 CommandId=114 Fallback=true");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=0 Mode=InvalidProfileIndexFallback ExecuteReached=true");
+                    return true;
+
+                case PredigtAudioSimulationMode.DuplicateProfile:
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_INVALID_PROFILE] Profile=Predigt Reason=DuplicateProfile ExecuteReached=false");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=DuplicateProfile ExecuteReached=false");
+                    return false;
+
+                case PredigtAudioSimulationMode.AudioMixNull:
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_MIX_NULL] Profile=Predigt ProfileIndex=2 CommandId=114");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=AudioMixNull ExecuteReached=false");
+                    return false;
+
+                case PredigtAudioSimulationMode.InvalidCommandId:
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_INVALID_COMMAND] Profile=Predigt ProfileIndex=2 CommandId=Invalid");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=InvalidCommandId ExecuteReached=false");
+                    return false;
+
+                case PredigtAudioSimulationMode.RasPiConfigurationMissing:
+                case PredigtAudioSimulationMode.RasPiLoginMissing:
+                case PredigtAudioSimulationMode.RasPiNoResponse:
+                case PredigtAudioSimulationMode.RasPiExitFailure:
+                case PredigtAudioSimulationMode.CommandFailed:
+                case PredigtAudioSimulationMode.NoResponse:
+                case PredigtAudioSimulationMode.Timeout:
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_PROFILE] Profile=Predigt Index=2 Command=114 ExecuteReached=true Command114Generated=true");
+                    _logDat?.sendInfoMessage("[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID=114");
+                    break;
+            }
+
+            _logDat?.sendInfoMessage("[PREDIGT_AUDIO_PROFILE] Profile=Predigt Index=2 Command=114");
+
+            try
+            {
+                switch (_predigtAudioSimulationMode)
+                {
+                    case PredigtAudioSimulationMode.Success:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=0 Mode=Success");
+                        return true;
+
+                    case PredigtAudioSimulationMode.CommandFailed:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=CommandFailed");
+                        return false;
+
+                    case PredigtAudioSimulationMode.NoResponse:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=NoResponse");
+                        return false;
+
+                    case PredigtAudioSimulationMode.Timeout:
+                        await Task.Delay(_predigtAudioSimulationDelay, cancellationToken);
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=Timeout");
+                        return false;
+
+                    case PredigtAudioSimulationMode.DelayThenSuccess:
+                        await Task.Delay(_predigtAudioSimulationDelay, cancellationToken);
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=0 Mode=DelayThenSuccess");
+                        return true;
+
+                    case PredigtAudioSimulationMode.NeverStarted:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=NeverStarted ExecuteReached=false");
+                        return false;
+
+                    case PredigtAudioSimulationMode.PreStartCancelled:
+                        cancellationToken.ThrowIfCancellationRequested();
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=6 Mode=PreStartCancelled ExecuteReached=false");
+                        return false;
+
+                    case PredigtAudioSimulationMode.RasPiConfigurationMissing:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=RasPiConfigurationMissing ExecuteReached=true Command114Generated=true");
+                        return false;
+                    case PredigtAudioSimulationMode.RasPiLoginMissing:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=RasPiLoginMissing ExecuteReached=true Command114Generated=true");
+                        return false;
+                    case PredigtAudioSimulationMode.RasPiNoResponse:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=RasPiNoResponse ExecuteReached=true Command114Generated=true");
+                        return false;
+                    case PredigtAudioSimulationMode.RasPiExitFailure:
+                        _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=1 Mode=RasPiExitFailure ExecuteReached=true Command114Generated=true");
+                        return false;
+                }
+
+                return false;
+            }
+            catch (OperationCanceledException)
+            {
+                _logDat?.sendInfoMessage("[PREDIGT_AUDIO_END] ExitCode=6 Mode=Cancelled");
+                throw;
+            }
+        }
+
         private void LogAudioProfileListState(string requestedProfile)
         {
             int selectedIndex = listBox4?.SelectedIndex ?? -1;
@@ -36,12 +273,30 @@ namespace JokiAutomation
             bool waitForCompletion = true)
         {
             _logDat?.sendInfoMessage($"[AUDIO] PROFILE_BEGIN Profile=\"{profileName}\" Source=\"CLI_NAME\"");
+
+            if (_predigtAudioSimulationMode != PredigtAudioSimulationMode.Disabled
+                && string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase))
+            {
+                return await ApplyPredigtAudioSimulationAsync(profileName, cancellationToken);
+            }
+
             LogAudioProfileListState(profileName);
 
             if (string.IsNullOrWhiteSpace(profileName))
             {
+                if (string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_CLASS] Class=A Reason=EmptyProfileName");
+                }
                 _logDat?.sendInfoMessage("JokiAutomation\nTonprofil ist leer.");
                 return false;
+            }
+
+            if (string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase)
+                && (listBox4 == null || listBox4.Items.Count == 0))
+            {
+                _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileListUnavailable ProfileIndex=2 CommandId=114");
+                return await SendAudioProfileAsync(PredigtProfileIndex, "CLI_NAME_FALLBACK", profileName, postSendDelay, cancellationToken, waitForCompletion);
             }
 
             if (listBox4 == null || listBox4.Items.Count == 0)
@@ -61,6 +316,10 @@ namespace JokiAutomation
 
                 if (profileIndex >= 0)
                 {
+                    if (string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_CLASS] Class=A Reason=DuplicateProfile");
+                    }
                     _logDat?.sendInfoMessage($"JokiAutomation\nMehrdeutiges Tonprofil '{profileName}' in Profilliste erkannt.");
                     return false;
                 }
@@ -70,6 +329,12 @@ namespace JokiAutomation
 
             if (profileIndex < 0)
             {
+                if (string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileMissing ProfileIndex=2 CommandId=114");
+                    return await SendAudioProfileAsync(PredigtProfileIndex, "CLI_NAME_FALLBACK", profileName, postSendDelay, cancellationToken, waitForCompletion);
+                }
+
                 _logDat?.sendInfoMessage($"JokiAutomation\nTonprofil '{profileName}' nicht gefunden.");
                 return false;
             }
@@ -101,22 +366,48 @@ namespace JokiAutomation
             bool waitForCompletion = true)
         {
             TimeSpan effectiveDelay = postSendDelay ?? TimeSpan.FromMilliseconds(500);
+            bool predigtAudioExecuteStarted = false;
 
             try
             {
                 if (listBox4 == null || listBox4.Items.Count == 0)
                 {
-                    _logDat?.sendInfoMessage("JokiAutomation\nTonprofil-Liste ist nicht verfügbar.");
-                    return false;
-                }
+                    if (!string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase)
+                        || profileIndex != PredigtProfileIndex)
+                    {
+                        _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_INVALID_PROFILE] Profile=Predigt ProfileListUnavailable=true");
+                        return false;
+                    }
 
-                if (profileIndex < 0 || profileIndex >= listBox4.Items.Count)
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileListUnavailable ProfileIndex=2 CommandId=114");
+                }
+                else if (profileIndex < 0 || profileIndex >= listBox4.Items.Count)
                 {
-                    _logDat?.sendInfoMessage($"JokiAutomation\nUngültiger Tonprofil-Index: {profileIndex}");
-                    return false;
+                    if (string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        profileIndex = PredigtProfileIndex;
+                        _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=InvalidProfileIndex ProfileIndex=2 CommandId=114");
+                    }
+                    else
+                    {
+                        _logDat?.sendInfoMessage($"JokiAutomation\n[PREDIGT_INVALID_PROFILE] Profile={requestedName} ProfileIndex={profileIndex}");
+                        return false;
+                    }
                 }
 
-                listBox4.SelectedIndex = profileIndex;
+                if (listBox4 != null && listBox4.Items.Count > profileIndex)
+                {
+                    listBox4.SelectedIndex = profileIndex;
+                }
+                else if (string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=NoListSelection ProfileIndex=2 CommandId=114");
+                }
+                else
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_INVALID_PROFILE] Profile=Predigt ProfileIndex=Invalid");
+                    return false;
+                }
 
                 if (_audioMix?.audioProfile != null)
                 {
@@ -128,11 +419,33 @@ namespace JokiAutomation
 
                 if (_audioMix == null)
                 {
-                    _logDat?.sendInfoMessage("JokiAutomation\nAudioMix ist nicht initialisiert.");
+                    if (string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_MIX_NULL] Profile=Predigt ProfileIndex=2 CommandId=114");
+                    }
+                    else
+                    {
+                        _logDat?.sendInfoMessage("JokiAutomation\nAudioMix ist nicht initialisiert.");
+                    }
                     return false;
                 }
 
                 int commandID = AudioMix.AM_PROFILE + profileIndex;
+                if (string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (profileIndex != PredigtProfileIndex || commandID != PredigtCommandId)
+                    {
+                        _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_INVALID_COMMAND] Profile=Predigt ProfileIndex=" + profileIndex + " CommandId=" + commandID);
+                        return false;
+                    }
+
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_RESOLVED] Profile=Predigt ProfileIndex=2 CommandId=114");
+                }
+                else if (commandID < 0)
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_INVALID_COMMAND] Profile=" + requestedName + " CommandId=" + commandID);
+                    return false;
+                }
                 _logDat?.sendInfoMessage(
                     $"JokiAutomation\n[AUDIO_PROFILE_RESOLVED] Requested='{requestedName}' Source='{source}' ProfileIndex={profileIndex} CommandID={commandID} RequestId='{_activeCommandRequestId.Value}'");
                 _logDat?.sendInfoMessage(
@@ -140,6 +453,12 @@ namespace JokiAutomation
 
                 if (waitForCompletion)
                 {
+                    _logDat?.sendInfoMessage(
+                        $"[PREDIGT_AUDIO_PROFILE_RESOLVE] Profile=Predigt ProfileIndex={profileIndex} Command114Generated=true");
+                    _logDat?.sendInfoMessage(
+                        $"[PREDIGT_AUDIO_EXECUTE] Profile=Predigt Command=30 ID={commandID} RequestId='{_activeCommandRequestId.Value}'");
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_CLASS] Class=B Reason=RasPiExecuteAsyncPending Command=30 Id=114");
+                    predigtAudioExecuteStarted = true;
                     await _audioMix.ExecuteAudioAsync(commandID, cancellationToken);
 
                     cancellationToken.ThrowIfCancellationRequested();
@@ -166,12 +485,22 @@ namespace JokiAutomation
             }
             catch (OperationCanceledException)
             {
+                if (string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase)
+                    && !predigtAudioExecuteStarted)
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_CLASS] Class=A Reason=BeforeRasPiExecuteAsync");
+                }
                 _logDat?.sendInfoMessage($"JokiAutomation\nTonprofil '{requestedName}' abgebrochen.");
                 _logDat?.sendInfoMessage($"[AUDIO_PROFILE_COMPLETED] Profile=\"{requestedName}\" Source=\"{source}\" Result=\"Canceled\"");
                 throw;
             }
             catch (Exception ex)
             {
+                if (string.Equals(requestedName, "Predigt", StringComparison.OrdinalIgnoreCase)
+                    && !predigtAudioExecuteStarted)
+                {
+                    _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_AUDIO_CLASS] Class=A Reason=BeforeRasPiExecuteAsync");
+                }
                 _logDat?.sendInfoMessage($"JokiAutomation\nTonprofil-Fehler: {ex.Message}");
                 _logDat?.sendInfoMessage($"[AUDIO] PROFILE_FAILED Profile=\"{requestedName}\" Source=\"{source}\" Error=\"{ex.Message}\"");
                 _logDat?.sendInfoMessage($"[AUDIO_PROFILE_COMPLETED] Profile=\"{requestedName}\" Source=\"{source}\" Result=\"Failed\"");

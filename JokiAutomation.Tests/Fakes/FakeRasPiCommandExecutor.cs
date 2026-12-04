@@ -6,6 +6,14 @@ using JokiAutomation;
 
 namespace JokiAutomation.Tests.Fakes
 {
+    internal enum FakeRasPiFailureMode
+    {
+        None,
+        ConnectTimeout30s,
+        CommandTimeout30s,
+        ImmediateFailure
+    }
+
     internal sealed class FakeRasPiCommandExecutor : IRasPiCommandExecutor
     {
         public sealed class Invocation
@@ -53,6 +61,8 @@ namespace JokiAutomation.Tests.Fakes
 
         public TimeSpan Delay { get; set; }
 
+        public FakeRasPiFailureMode FailureMode { get; set; } = FakeRasPiFailureMode.None;
+
         /// <summary>
         /// When set, ExecuteAsync will wait for this gate to complete before proceeding,
         /// allowing deterministic blocking of the background audio continuation in tests.
@@ -88,6 +98,21 @@ namespace JokiAutomation.Tests.Fakes
 
             try
             {
+                if (FailureMode == FakeRasPiFailureMode.ConnectTimeout30s
+                    || FailureMode == FakeRasPiFailureMode.CommandTimeout30s)
+                {
+                    TimeSpan simulatedTimeout = timeout > TimeSpan.Zero ? timeout : TimeSpan.FromSeconds(30);
+                    await Task.Delay(simulatedTimeout, cancellationToken);
+                    throw new TimeoutException(FailureMode == FakeRasPiFailureMode.ConnectTimeout30s
+                        ? "Fake SSH connect timeout"
+                        : "Fake SSH command timeout");
+                }
+
+                if (FailureMode == FakeRasPiFailureMode.ImmediateFailure)
+                {
+                    throw new InvalidOperationException("Fake SSH immediate failure");
+                }
+
                 if (AllowCompletionGate != null)
                 {
                     using (cancellationToken.Register(() => AllowCompletionGate.TrySetCanceled(cancellationToken)))

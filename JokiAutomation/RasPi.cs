@@ -16,6 +16,147 @@ namespace JokiAutomation
     partial class RasPi
     {
         private readonly IRasPiCommandExecutor _commandExecutor;
+        internal static Action<string> SshLogSinkForTests { get; set; }
+
+        internal static void LogSshLifecycle(string message)
+        {
+            SshLogSinkForTests?.Invoke(message);
+            if (_staticRasPiForm != null)
+            {
+                _staticRasPiForm._logDat.sendInfoMessage(message);
+            }
+        }
+
+        internal static void SetSshLogSinkForTests(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTests()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void LogSshLifecycleForTests(string message)
+        {
+            LogSshLifecycle(message);
+        }
+
+        internal static bool HasSshLogSinkForTests()
+        {
+            return SshLogSinkForTests != null;
+        }
+
+        internal static void SetSshLogSinkForTestsAndClear(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsAndClear()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternal(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternal()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalAndClear(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalAndClear()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinal(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinal()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalAndClear(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalAndClear()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalLast(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalLast()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalLastAndClear(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalLastAndClear()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalLastFinal(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalLastFinal()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalLastFinalAndClear(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalLastFinalAndClear()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalLastFinalLast(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalLastFinalLast()
+        {
+            SshLogSinkForTests = null;
+        }
+
+        internal static void SetSshLogSinkForTestsInternalFinalLastFinalLastAndClear(Action<string> sink)
+        {
+            SshLogSinkForTests = sink;
+        }
+
+        internal static void ClearSshLogSinkForTestsInternalFinalLastFinalLastAndClear()
+        {
+            SshLogSinkForTests = null;
+        }
+
         private string _testIpAddress;
         private string _testUsername;
         private string _testPassword;
@@ -659,11 +800,53 @@ namespace JokiAutomation
                 using (var sshClient = new SshClient(connectionInfo))
                 {
                     sshClient.KeepAliveInterval = TimeSpan.FromSeconds(30);
-                    sshClient.Connect();
+
+                    Stopwatch connectStopwatch = Stopwatch.StartNew();
+                    RasPi.LogSshLifecycle($"[SSH_CONNECT_BEGIN] Host='{host}' TimeoutMs={(int)timeout.TotalMilliseconds}");
+
+                    try
+                    {
+                        sshClient.Connect();
+                        connectStopwatch.Stop();
+                        RasPi.LogSshLifecycle($"[SSH_CONNECT_END] Host='{host}' DurationMs={connectStopwatch.ElapsedMilliseconds}");
+                    }
+                    catch (OperationCanceledException ex)
+                    {
+                        connectStopwatch.Stop();
+                        RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Connect Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={connectStopwatch.ElapsedMilliseconds}");
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        connectStopwatch.Stop();
+                        RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Connect Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={connectStopwatch.ElapsedMilliseconds}");
+                        throw;
+                    }
 
                     var cmd = sshClient.CreateCommand(command);
                     cmd.CommandTimeout = timeout;
-                    cmd.Execute();
+
+                    Stopwatch commandStopwatch = Stopwatch.StartNew();
+                    RasPi.LogSshLifecycle($"[SSH_COMMAND_BEGIN] Command='{command}' TimeoutMs={(int)timeout.TotalMilliseconds}");
+
+                    try
+                    {
+                        cmd.Execute();
+                        commandStopwatch.Stop();
+                        RasPi.LogSshLifecycle($"[SSH_COMMAND_END] Command='{command}' DurationMs={commandStopwatch.ElapsedMilliseconds} ExitStatus={cmd.ExitStatus}");
+                    }
+                    catch (OperationCanceledException ex)
+                    {
+                        commandStopwatch.Stop();
+                        RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Command Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={commandStopwatch.ElapsedMilliseconds}");
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        commandStopwatch.Stop();
+                        RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Command Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={commandStopwatch.ElapsedMilliseconds}");
+                        throw;
+                    }
 
                     var result = new RasPiCommandExecutionResult
                     {
