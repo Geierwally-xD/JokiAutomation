@@ -1,0 +1,36 @@
+﻿VSTest version 18.7.0 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll
+NUnit Adapter 4.5.0.0: Test execution started
+Running selected tests in I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll
+   NUnit3TestExecutor discovered 1 of 1 NUnit test cases using Current Discovery mode, Non-Explicit run
+TEST_INFO UNIQUE_REQUESTS Count=500
+TEST_INFO UNIQUE_COMMANDS Count=500
+TEST_INFO CONNECT_TIMEOUT_EVENTS Count=23
+TEST_INFO CONNECT_TIMEOUT_AFFECTED_REQUESTS Count=21
+TEST_INFO MAX_CONNECT_TIMEOUTS_PER_REQUEST Count=2
+TEST_INFO SUCCESSFUL_FORWARDINGS Count=500
+TEST_INFO LOST_COMMANDS Count=0
+TEST_INFO HOST_PID=19308 HOST_LOG_LINES=7578
+
+NUnit Adapter 4.5.0.0: Test execution complete
+  Passed PipeServer_MultipleConcurrentForwarders_AllReceiveResponses [1 m 31 s]
+  Standard Output Messages:
+ TEST_INFO UNIQUE_REQUESTS Count=500
+ TEST_INFO UNIQUE_COMMANDS Count=500
+ TEST_INFO CONNECT_TIMEOUT_EVENTS Count=23
+ TEST_INFO CONNECT_TIMEOUT_AFFECTED_REQUESTS Count=21
+ TEST_INFO MAX_CONNECT_TIMEOUTS_PER_REQUEST Count=2
+ TEST_INFO SUCCESSFUL_FORWARDINGS Count=500
+ TEST_INFO LOST_COMMANDS Count=0
+ TEST_INFO HOST_PID=19308 HOST_LOG_LINES=7578
+
+
+
+Test Run Successful.
+Total tests: 1
+     Passed: 1
+ Total time: 1,5363 Minutes
+Results File: I:\MyGitRepos\JoKiAutomation\JokiAutomation\TestResults500\t500_result.trx

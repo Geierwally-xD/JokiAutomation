@@ -78,6 +78,31 @@ namespace JokiAutomation.Tests.Hardware
     {
         private static readonly TimeSpan LogClockTolerance = TimeSpan.FromSeconds(2);
         private const string DefaultAudioControlLogPath = "/home/pi/JokiAutomation/log/AudioControl.log";
+        private Process _guiPrimary;
+
+        [TearDown]
+        public void StopGuiPrimaryStartedByTest()
+        {
+            Process primary = _guiPrimary;
+            _guiPrimary = null;
+            if (primary == null) return;
+            try
+            {
+                if (!primary.HasExited)
+                {
+                    primary.Kill();
+                    primary.WaitForExit(10000);
+                }
+            }
+            catch (Exception ex)
+            {
+                TestContext.Progress.WriteLine("GUI PRIMARY: cleanup failed: " + ex.Message);
+            }
+            finally
+            {
+                primary.Dispose();
+            }
+        }
 
         // Phase 2E Hardware-Gate: the single shared TestCaseSource for all five migrated scenes.
         // Do not add a separate hardware fixture/test method per scene; extend this source instead.
@@ -262,33 +287,58 @@ namespace JokiAutomation.Tests.Hardware
 
             DateTime testEnd = DateTime.Now;
 
-            // Windows-Prozesspr\u00fcfung: exactly one controlled run, no timeout, ExitCode 0.
+            // Forwarder-ACK oder legacy Einzelprozessabschluss.
             Assert.That(result.TimedOut, Is.False,
                 $"PositionControl '{testCase.Arguments}' timed out.{Environment.NewLine}{result.Combined}");
             Assert.That(result.ExitCode, Is.EqualTo(0),
                 $"PositionControl '{testCase.Arguments}' failed.{Environment.NewLine}{result.Combined}");
-            Assert.That(result.Combined, Does.Contain("PROCESS_END_REACHED ExitCode=0"),
-                $"Missing PROCESS_END_REACHED ExitCode=0 for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
-            Assert.That(result.Combined, Does.Contain("MAIN_EXIT ExitCode=0"),
-                $"Missing MAIN_EXIT ExitCode=0 for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
 
-            int currentProcessId = Process.GetCurrentProcess().Id;
-            Process[] remaining = Process.GetProcessesByName("JokiAutomation")
-                .Where(p =>
-                {
-                    try
-                    {
-                        return p.Id != currentProcessId && !p.HasExited;
-                    }
-                    catch
-                    {
-                        return false;
-                    }
-                })
-                .ToArray();
+            bool successfulPipeAck =
+                result.Combined.Contains("Event=PIPE_ACK_RECEIVED") &&
+                result.Combined.Contains("Accepted=True") &&
+                result.Combined.Contains("Completed=True") &&
+                result.Combined.Contains("State=Completed") &&
+                result.Combined.Contains("ExitCode=0");
 
-            Assert.That(remaining.Length, Is.EqualTo(0),
-                $"Close remaining JokiAutomation.exe processes after the '{testCase.Arguments}' hardware test.");
+            if (successfulPipeAck)
+            {
+                Assert.That(result.Combined, Does.Not.Contain("Accepted=False"),
+                    $"Rejected pipe ACK for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Not.Contain("Completed=False"),
+                    $"Incomplete pipe ACK for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
+            }
+            else
+            {
+                Assert.That(result.Combined, Does.Contain("PROCESS_END_REACHED ExitCode=0"),
+                    $"Missing legacy PROCESS_END_REACHED ExitCode=0 for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Contain("MAIN_EXIT ExitCode=0"),
+                    $"Missing legacy MAIN_EXIT ExitCode=0 for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
+
+                int currentProcessId = Process.GetCurrentProcess().Id;
+                Process[] remaining = Process.GetProcessesByName("JokiAutomation")
+                    .Where(p =>
+                    {
+                        try
+                        {
+                            return p.Id != currentProcessId && !p.HasExited;
+                        }
+                        catch
+                        {
+                            return false;
+                        }
+                    })
+                    .ToArray();
+
+                Assert.That(remaining.Length, Is.EqualTo(0),
+                    $"Close remaining JokiAutomation.exe processes after the '{testCase.Arguments}' legacy hardware test.");
+            }
+
+            bool legacyCommandCompleted =
+                result.Combined.Contains("PRIMARY_INSTANCE_COMMAND_COMPLETED") ||
+                result.Combined.Contains("Kommando abgeschlossen");
+
+            Assert.That(successfulPipeAck || legacyCommandCompleted,
+                $"Missing successful pipe ACK or legacy command completion for '{testCase.Arguments}'.{Environment.NewLine}{result.Combined}");
 
             // Raspberry side: prove the mixer actually verified and reached the requested profile,
             // evaluated only within the current test's time window (plus a small clock tolerance),
@@ -333,6 +383,200 @@ namespace JokiAutomation.Tests.Hardware
             TestContext.Progress.WriteLine($"PiP final state:{Environment.NewLine}MANUAL VERIFICATION REQUIRED");
         }
 
+        // GUI/PPP Hardware-Gate: starts the real GUI primary (no arguments), proves its readiness via the
+        // existing lifecycle log, then forwards the PPP scene commands one by one through real secondary
+        // JokiAutomation.exe processes (WaitForScene). A Pipe-ACK only proves command completion in the
+        // primary, never the physical result; camera position, switching, PiP, beamer and audio quality
+        // remain manual visual checks. The primary is never terminated by this test.
+        [Test]
+        [Explicit("Requires GUI primary with Raspberry Pi, Canon PTZ, ATEM, audio mixer, beamer and manual visual verification")]
+        [Category("Hardware.GuiPpp")]
+        public async Task Hardware_GuiPrimary_PppSecondarySceneSequence_ForwardsEachCommandOnce()
+        {
+            string enabled = Environment.GetEnvironmentVariable("JOKI_SCENE_HARDWARE_ENABLED");
+            if (!string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Ignore("Set JOKI_SCENE_HARDWARE_ENABLED=true before running the explicit GUI/PPP hardware test.");
+            }
+
+            Assert.That(
+                string.Equals(Environment.GetEnvironmentVariable("JOKI_COMMAND_WAIT_MODE"), "HandoffOnly", StringComparison.OrdinalIgnoreCase),
+                Is.False,
+                "JOKI_COMMAND_WAIT_MODE=HandoffOnly would only prove the handoff, not scene completion.");
+
+            string exePath = ResolveSceneHardwareExePath();
+            string exeDirectory = Path.GetDirectoryName(exePath) ?? string.Empty;
+            string logPath = Path.Combine(exeDirectory, "RasPiAutomationLog.txt");
+
+            Assert.That(Process.GetProcessesByName("JokiAutomation").Length, Is.EqualTo(0),
+                "A JokiAutomation.exe process already exists. It is not terminated by this test; close it manually first.");
+
+            long logOffset = File.Exists(logPath) ? new FileInfo(logPath).Length : 0;
+
+            string ReadAppendedLog(string path, long start)
+            {
+                if (!File.Exists(path)) return string.Empty;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    if (start > stream.Length) start = 0;
+                    stream.Seek(start, SeekOrigin.Begin);
+                    using (var reader = new StreamReader(stream))
+                    {
+                        return reader.ReadToEnd();
+                    }
+                }
+            }
+
+            TestContext.Progress.WriteLine($"GUI PRIMARY: starting {exePath} without arguments");
+            Process primary = Process.Start(new ProcessStartInfo
+            {
+                FileName = exePath,
+                WorkingDirectory = exeDirectory,
+                UseShellExecute = false
+            });
+            _guiPrimary = primary;
+            Assert.That(primary, Is.Not.Null, "GUI primary could not be started.");
+
+            string primaryPid = "PID=" + primary.Id + " ";
+            DateTime readyDeadline = DateTime.UtcNow.AddSeconds(120);
+            bool ready = false;
+            string log = string.Empty;
+            while (!ready && DateTime.UtcNow < readyDeadline)
+            {
+                Assert.That(primary.HasExited, Is.False, "GUI primary exited before readiness was proven.");
+
+                log = ReadAppendedLog(logPath, logOffset);
+                Assert.That(log, Does.Not.Contain("Verbindungsfehler"), "Hardware initialization reported a connection error.");
+
+                string[] primaryLines = log
+                    .Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+                    .Where(l => l.Contains(primaryPid))
+                    .ToArray();
+                Func<string, bool> has = marker => primaryLines.Any(l => l.Contains(marker));
+
+                ready = has("Event=MUTEX_ACQUIRED Acquired=True")
+                    && has("Event=PIPE_SERVER_STARTED")
+                    && has("Event=APPLICATION_RUN_ENTER")
+                    && has("Event=FORM_CONSTRUCTOR_EXIT")
+                    && log.Contains("ATEM Mini Pro erfolgreich verbunden");
+                // Canon PTZ readiness is NOT checked here: with PTZ_CAM active the connect result is logged after the
+                // form is visible and then goes to the GUI instead of the log file. Verify Canon PTZ manually before this test.
+
+                if (!ready)
+                {
+                    await Task.Delay(500);
+                }
+            }
+
+            Assert.That(ready, Is.True,
+                "GUI primary readiness (mutex, pipe server, form, ATEM) was not proven in the lifecycle log within 120 s. Aborting; the primary is left running.");
+            TestContext.Progress.WriteLine($"GUI PRIMARY: ready, {primaryPid.Trim()}");
+
+            // Manual Canon PTZ release point: the PTZ connection is initialized asynchronously by the GUI primary and
+            // is not provable from the log file. WScript.Shell.Popup is a modal Yes/No box with a native timeout; it runs
+            // in the test process only, so the GUI primary is not blocked. Returns 6=Yes, 7=No, -1=timeout.
+            TestContext.Progress.WriteLine("PTZ RELEASE: waiting for manual confirmation (max. 120 s)");
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            Assert.That(shellType, Is.Not.Null, "PTZ release dialog unavailable (WScript.Shell). No scene was started.");
+            object shell = Activator.CreateInstance(shellType);
+            object popupResult = shellType.InvokeMember(
+                "Popup",
+                System.Reflection.BindingFlags.InvokeMethod,
+                null,
+                shell,
+                new object[]
+                {
+                    "Bitte in der GUI pruefen: Ist die Canon-PTZ-Kamera verbunden und betriebsbereit?\n\nJa = Altar und die weiteren Szenen starten.\nNein = Test abbrechen.",
+                    120,
+                    "GUI/PPP-Test: Canon-PTZ-Freigabe",
+                    4 + 32 + 256 + 4096
+                });
+            int popupCode = Convert.ToInt32(popupResult);
+            Assert.That(popupCode, Is.Not.EqualTo(-1), "PTZ release timed out after 120 s without confirmation. No scene was started.");
+            Assert.That(popupCode, Is.EqualTo(6), "PTZ release was declined by the user. No scene was started.");
+            TestContext.Progress.WriteLine("PTZ RELEASE: confirmed by user");
+
+            string[] commands = { "Altar", "Predigt", "Text", "Gebet", "Band", "GoPro" };
+            string[] failureMarkers =
+            {
+                "PROFILE_FAILED", "Tonprofil-Fehler",
+                "PIPE_SERVER_EXCEPTION"
+            };
+            var ackRegex = new System.Text.RegularExpressions.Regex(
+                @"Event=PIPE_ACK_RECEIVED RequestId=(?<rid>[0-9a-f]{32}) Accepted=True Completed=True State=Completed ExitCode=0",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            var requestIds = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (string command in commands)
+            {
+                TestContext.Progress.WriteLine($"PPP SECONDARY: forwarding '{command}'");
+                ProcessResult result = await RunAsync(exePath, command, TimeSpan.FromSeconds(120));
+
+                Assert.That(result.TimedOut, Is.False, $"'{command}' timed out.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.ExitCode, Is.EqualTo(0), $"'{command}' secondary exit code.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Contain("Event=MUTEX_ACQUIRED Acquired=False"),
+                    $"'{command}': secondary did not detect the running primary.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Contain("Event=FORWARDER_INSTANCE_SELECTED"),
+                    $"'{command}': secondary was not a forwarder.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Contain("WaitMode=WaitForScene"),
+                    $"'{command}': request was not WaitForScene.{Environment.NewLine}{result.Combined}");
+                // Kept strict: a second PIPE_FORWARD_BEGIN (Rejected retry in ForwardToPrimaryInstance, no FORWARDER_RETRY log)
+                // cannot be proven from existing logs to be free of double processing. PIPE_CONNECT_RETRY stays allowed.
+                Assert.That(CountOccurrences(result.Combined, "Event=PIPE_FORWARD_BEGIN"), Is.EqualTo(1),
+                    $"'{command}': expected exactly one forward.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Contain("Event=PIPE_FORWARD_SUCCESS"),
+                    $"'{command}': missing PIPE_FORWARD_SUCCESS.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Not.Contain("Event=FORWARDER_RETRY"),
+                    $"'{command}': forwarder retried.{Environment.NewLine}{result.Combined}");
+                Assert.That(result.Combined, Does.Not.Contain("Event=FORWARDER_PRIMARY_FALLBACK"),
+                    $"'{command}': secondary became primary.{Environment.NewLine}{result.Combined}");
+
+                System.Text.RegularExpressions.Match ack = ackRegex.Match(result.Combined);
+                Assert.That(ack.Success, Is.True,
+                    $"'{command}': no successful PIPE_ACK_RECEIVED (Accepted/Completed/State=Completed/ExitCode=0).{Environment.NewLine}{result.Combined}");
+
+                string requestId = ack.Groups["rid"].Value;
+                Assert.That(requestIds.Add(requestId), Is.True, $"'{command}': duplicate RequestId {requestId}.");
+
+                Assert.That(primary.HasExited, Is.False, $"GUI primary exited after '{command}' (RequestId={requestId}).");
+
+                log = ReadAppendedLog(logPath, logOffset);
+                foreach (string marker in failureMarkers)
+                {
+                    Assert.That(log, Does.Not.Contain(marker), $"'{command}' (RequestId={requestId}): log contains '{marker}'.");
+                }
+
+                // Primary-side events are only present in the log file when the GUI writes lifecycle lines there.
+                int received = CountOccurrences(log, "Event=PIPE_REQUEST_RECEIVED RequestId=" + requestId);
+                Assert.That(received, Is.LessThanOrEqualTo(1), $"'{command}': request {requestId} was received more than once by the primary.");
+                int ended = CountOccurrences(log, "Event=PIPE_COMMAND_END RequestId=" + requestId);
+                Assert.That(ended, Is.LessThanOrEqualTo(1), $"'{command}': request {requestId} ended more than once in the primary.");
+
+                TestContext.Progress.WriteLine($"PPP SECONDARY: '{command}' completed, RequestId={requestId}");
+            }
+
+            Assert.That(requestIds.Count, Is.EqualTo(commands.Length), "Every command must have exactly one unique RequestId.");
+
+            int primaryId = primary.Id;
+            Process[] others = Process.GetProcessesByName("JokiAutomation")
+                .Where(p =>
+                {
+                    try
+                    {
+                        return p.Id != primaryId && !p.HasExited;
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+                })
+                .ToArray();
+            Assert.That(others.Length, Is.EqualTo(0), "Secondary JokiAutomation.exe processes are still running.");
+            Assert.That(primary.HasExited, Is.False, "GUI primary must remain active for the manual visual check.");
+
+            TestContext.Progress.WriteLine("MANUAL VERIFICATION REQUIRED: camera position, ATEM switching, PiP, beamer, audio quality, Raspberry Pi state.");
+        }
+
         private static void AssertOccursExactlyOnce(string haystack, string marker, string sceneName)
         {
             int count = CountOccurrences(haystack, marker);
@@ -356,6 +600,136 @@ namespace JokiAutomation.Tests.Hardware
             }
 
             return count;
+        }
+
+        [Test]
+        [Explicit("Requires a separate test Raspberry Pi reachable via SSH (no peripherals)")]
+        [Category("Hardware.RasPiSsh")]
+        [NonParallelizable]
+        public async Task RasPiSsh_Diagnostics_ConnectFailureThenRecovery()
+        {
+            string enabled = Environment.GetEnvironmentVariable("JOKI_SSH_HARDWARE_ENABLED");
+            if (!string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Ignore("Set JOKI_SSH_HARDWARE_ENABLED=true before running the explicit SSH hardware test.");
+            }
+
+            string host = Environment.GetEnvironmentVariable("JOKI_RASPI_TEST_HOST");
+            string user = Environment.GetEnvironmentVariable("JOKI_RASPI_TEST_USER");
+            string password = Environment.GetEnvironmentVariable("JOKI_RASPI_TEST_PASSWORD");
+            string portText = Environment.GetEnvironmentVariable("JOKI_RASPI_TEST_PORT");
+
+            if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user) || string.IsNullOrEmpty(password))
+            {
+                Assert.Fail("JOKI_RASPI_TEST_HOST, JOKI_RASPI_TEST_USER and JOKI_RASPI_TEST_PASSWORD must be set for the SSH hardware test.");
+            }
+
+            int port = 22;
+            if (!string.IsNullOrWhiteSpace(portText) && !int.TryParse(portText, out port))
+            {
+                Assert.Fail("JOKI_RASPI_TEST_PORT is not a valid integer.");
+            }
+
+            const string testCommand = "echo JOKI_SSH_TEST";
+            TimeSpan okTimeout = TimeSpan.FromSeconds(15);
+            TimeSpan failTimeout = TimeSpan.FromSeconds(5);
+
+            var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            RasPi.SetSshLogSinkForTests(message => events.Enqueue(message));
+
+            try
+            {
+                var executor = new SshNetRasPiCommandExecutor();
+
+                // Returns the diagnostic lines (Event=<name>) logged since the previous snapshot.
+                Func<string[]> drain = () =>
+                {
+                    var list = new List<string>();
+                    string item;
+                    while (events.TryDequeue(out item))
+                    {
+                        if (item != null && item.Contains("Mode=SSH Event="))
+                        {
+                            list.Add(item);
+                        }
+                    }
+
+                    return list.ToArray();
+                };
+
+                Func<string[], string, string> find = (lines, eventName) =>
+                    lines.FirstOrDefault(l => l.Contains("Event=" + eventName + " "));
+
+                Func<string, string, long> field = (line, name) =>
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(line, name + @"=(\d+)");
+                    Assert.That(match.Success, Is.True, name + " missing in: " + line);
+                    return long.Parse(match.Groups[1].Value);
+                };
+
+                Action<string[], int> assertSuccessPhase = (lines, timeoutMs) =>
+                {
+                    foreach (string eventName in new[] { "SSH_CONNECT_BEGIN", "SSH_CONNECT_SUCCESS", "SSH_COMMAND_BEGIN", "SSH_COMMAND_SUCCESS" })
+                    {
+                        Assert.That(find(lines, eventName), Is.Not.Null, eventName + " not logged.");
+                    }
+
+                    Assert.That(find(lines, "SSH_CONNECT_FAILED"), Is.Null);
+                    Assert.That(find(lines, "SSH_COMMAND_FAILED"), Is.Null);
+
+                    foreach (string eventName in new[] { "SSH_CONNECT_SUCCESS", "SSH_COMMAND_SUCCESS" })
+                    {
+                        string line = find(lines, eventName);
+                        Assert.That(field(line, "PhaseDurationMs"), Is.GreaterThanOrEqualTo(0));
+                        Assert.That(field(line, "TotalMs"), Is.GreaterThanOrEqualTo(0));
+                        Assert.That(field(line, "TimeoutMs"), Is.EqualTo(timeoutMs));
+                    }
+                };
+
+                // Phase A: normal operation
+                drain();
+                RasPiCommandExecutionResult resultA = await executor.ExecuteAsync(
+                    host, port, user, password, testCommand, okTimeout, System.Threading.CancellationToken.None);
+                string[] linesA = drain();
+
+                Assert.That(resultA.ExitCode, Is.EqualTo(0), "Phase A exit code.");
+                Assert.That(resultA.StandardOutput, Does.Contain("JOKI_SSH_TEST"), "Phase A output.");
+                assertSuccessPhase(linesA, (int)okTimeout.TotalMilliseconds);
+
+                // Phase B: connect failure against a closed local port
+                drain();
+                Exception failure = Assert.CatchAsync<Exception>(async () =>
+                    await executor.ExecuteAsync(
+                        "127.0.0.1", 1, user, password, testCommand, failTimeout, System.Threading.CancellationToken.None));
+                string[] linesB = drain();
+
+                Assert.That(failure, Is.Not.Null);
+                TestContext.WriteLine("Phase B exception type: " + failure.GetType().FullName);
+
+                string connectFailed = find(linesB, "SSH_CONNECT_FAILED");
+                Assert.That(connectFailed, Is.Not.Null, "SSH_CONNECT_FAILED not logged.");
+                Assert.That(connectFailed, Does.Contain("Phase=Connect"));
+                Assert.That(connectFailed, Does.Match(@"ExceptionType=\w+"));
+                Assert.That(field(connectFailed, "PhaseDurationMs"), Is.GreaterThanOrEqualTo(0));
+                Assert.That(field(connectFailed, "TotalMs"), Is.GreaterThanOrEqualTo(0));
+                Assert.That(field(connectFailed, "TimeoutMs"), Is.EqualTo((int)failTimeout.TotalMilliseconds));
+                Assert.That(find(linesB, "SSH_CONNECT_BEGIN"), Is.Not.Null, "SSH_CONNECT_BEGIN not logged.");
+                Assert.That(find(linesB, "SSH_COMMAND_BEGIN"), Is.Null, "No command phase expected after connect failure.");
+
+                // Phase C: recovery against the test Pi
+                drain();
+                RasPiCommandExecutionResult resultC = await executor.ExecuteAsync(
+                    host, port, user, password, testCommand, okTimeout, System.Threading.CancellationToken.None);
+                string[] linesC = drain();
+
+                Assert.That(resultC.ExitCode, Is.EqualTo(0), "Phase C exit code.");
+                Assert.That(resultC.StandardOutput, Does.Contain("JOKI_SSH_TEST"), "Phase C output.");
+                assertSuccessPhase(linesC, (int)okTimeout.TotalMilliseconds);
+            }
+            finally
+            {
+                RasPi.ClearSshLogSinkForTests();
+            }
         }
 
         [Test]

@@ -1,0 +1,190 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="95f3f167-d814-4d7b-ab1a-f40bd49ef931" name="advore0@DINM5CG41645RV 2026-12-07 17:07:04" runUser="AD001\advore0" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-07T17:07:04.2980308+01:00" queuing="2026-12-07T17:07:04.2980308+01:00" start="2026-12-07T16:58:58.4300671+01:00" finish="2026-12-07T17:07:04.3261595+01:00" />
+  <TestSettings name="default" id="7746ece2-ac46-4461-81c6-a9ef12939b9f">
+    <Deployment runDeploymentRoot="advore0_DINM5CG41645RV_2026-12-07_17_07_04" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="d6451c2d-05f5-42e0-9489-76ca0cee702e" testId="4ab9ac33-b49f-7899-0941-e513d3c176fa" testName="Burst_PrimaryAndForwarders_DoNotProduceLifecycleTimeoutMarkers" computerName="DINM5CG41645RV" duration="00:08:02.3730000" startTime="2026-12-07T16:59:01.8899544+01:00" endTime="2026-12-07T17:07:04.2626545+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d6451c2d-05f5-42e0-9489-76ca0cee702e">
+      <Output>
+        <ErrorInfo>
+          <Message>  07.12.2026 16:59:04.376 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=MAIN_ENTER Args="Altar" Cwd="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release" Exe="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release\\JokiAutomation.exe"&#xD;
+07.12.2026 16:59:04.386 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=MUTEX_WAIT_BEGIN Name="Global\JokiAutomation_Burst_2932d159247341f2ad425775f02e7e09"&#xD;
+07.12.2026 16:59:04.390 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=MUTEX_ACQUIRED Acquired=True&#xD;
+07.12.2026 16:59:04.391 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=PRIMARY_INSTANCE_SELECTED&#xD;
+07.12.2026 16:59:04.393 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=PRIMARY_INSTANCE_STARTED&#xD;
+07.12.2026 16:59:04.394 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=PRIMARY_INSTANCE_RUNNING&#xD;
+07.12.2026 16:59:04.396 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=PRIMARY_INSTANCE_RUNNING&#xD;
+07.12.2026 16:59:04.400 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=CLI_MODE_ENTER Args="Altar"&#xD;
+26.12.07 16:59:04 =================================================&#xD;
+26.12.07 16:59:04 === JokiAutomation Kommandozeilen-Modus START ===&#xD;
+26.12.07 16:59:04 Argumente: Altar&#xD;
+26.12.07 16:59:04 Anzahl Argumente: 1&#xD;
+26.12.07 16:59:04   args[0] = 'Altar'&#xD;
+26.12.07 16:59:04 Arbeitsverzeichnis: I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation\bin\x64\Release\&#xD;
+26.12.07 16:59:04 Build-Konfiguration: RELEASE&#xD;
+26.12.07 16:59:04 07.12.2026 16:59:04.574 [LIFECYCLE] PID=26920 TID=1 Mode=UNKNOWN Event=FORM_CONSTRUCTOR_ENTER&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Network.cfg gefunden: I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation\bin\x64\Release\Network.cfg&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Netzwerk-Ger�t konfiguriert: ATEM_MiniPro = 192.168.178.48:80&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Netzwerk-Ger�t konfiguriert: Roku_TV = 192.168.178.45:8060&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Netzwerk-Ger�t konfiguriert: RaspberryPi_Main = 192.168.178.50:22&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Canon PTZ Konfiguration erkannt (wird separat geladen): CANON_CRN100&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Netzwerk-Ger�t konfiguriert: HDMI_Extender_Transmitter = 192.168.178.85:80 (Delock: user=1)&#xD;
+26.12.07 16:59:05 JokiAutomation&#xD;
+Netzwerk-Ger�t konfiguriert: HDMI_Extender_TV_Receiver = 192.168.178.86:80 (Delock: user=1)&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+PTZ_CAM = True&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+DROPBOX_APP_KEY konfiguriert.&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+DROPBOX_APP_SECRET konfiguriert.&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+DROPBOX_REFRESH_TOKEN konfiguriert.&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+User-Credential geladen: Admin&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+User-Credential geladen: SuperUser&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+5 Netzwerk-Ger�t(e) und 2 User-Credential(s) erfolgreich geladen&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+Lade Canon PTZ Konfiguration aus Network.cfg...&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+Konfiguration geladen:&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+  IP: 192.168.178.60:80&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+  User: admin&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+  Protocol: XC&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+  HTTPS: False&#xD;
+26.12.07 16:59:06 JokiAutomation&#xD;
+Verwende XC Protocol Controller&#xD;
+26.12.07 16:59:07 JokiAutomation&#xD;
+Verbinde mit Canon PTZ: 192.168.178.60:80...&#xD;
+26.12.07 16:59:07 JokiAutomation&#xD;
+Position Control: Canon PTZ (Kamera-Positionierung) + RasPi IR-Steuerung&#xD;
+26.12.07 16:59:07 JokiAutomation&#xD;
+ATEM Mini Pro erfolgreich verbunden (192.168.178.48)&#xD;
+26.12.07 16:59:07 JokiAutomation&#xD;
+PTZ-Modus: Legacy Zoom deaktiviert, PTZ Zoom-Buttons aktiviert&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.509 [LIFECYCLE] PID=26920 TID=1 Mode=UNKNOWN Event=FORM_CONSTRUCTOR_EXIT&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.511 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=CLI_FORM_CREATED&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.516 [LIFECYCLE] PID=26920 TID=1 Mode=PIPE_SERVER Event=PIPE_SERVER_START_BEGIN PipeName="JokiAutomation.Burst.2932d159247341f2ad425775f02e7e09"&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.518 [LIFECYCLE] PID=26920 TID=1 Mode=PIPE_SERVER Event=PIPE_SERVER_STARTED PipeName="JokiAutomation.Burst.2932d159247341f2ad425775f02e7e09"&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; Form1 erstellt&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.520 [LIFECYCLE] PID=26920 TID=4 Mode=PIPE_SERVER Event=PIPE_SERVER_WAITING&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; Starte Message Loop und warte auf Shown-Event...&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; Starte Application.Run() - Message Loop aktiv&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.529 [LIFECYCLE] PID=26920 TID=1 Mode=CLI Event=APPLICATION_RUN_ENTER Target=CliHiddenForm&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.535 [LIFECYCLE] PID=26920 TID=4 Mode=PIPE_SERVER Event=PIPE_SERVER_WAITING&#xD;
+26.12.07 16:59:07 07.12.2026 16:59:07.536 [LIFECYCLE] PID=26920 TID=10 Mode=PIPE_SERVER Event=PIPE_CLIENT_CONNECTED RequestId=608c807b85d949d69f279c5e7b165f61 SenderPid=20824&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; Form.Shown-Event empfangen, Message Loop aktiv&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; Warte auf PTZ-Initialisierung (max. 15s)...&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; PTZ-Kamera erfolgreich initialisiert nach 0ms&#xD;
+26.12.07 16:59:07 &gt;&gt;&gt; F�hre Kommando aus...&#xD;
+26.12.07 16:59:31 &gt;&gt;&gt; Kommando abgeschlossen&#xD;
+26.12.07 16:59:31 &gt;&gt;&gt; Primary-Instanz bleibt f�r weitere Kommandos aktiv...&#xD;
+&#xD;
+&#xD;
+07.12.2026 16:59:04.416 [LIFECYCLE] PID=2232 TID=1 Mode=CLI Event=MAIN_ENTER Args="Predigt" Cwd="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release" Exe="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release\\JokiAutomation.exe"&#xD;
+07.12.2026 16:59:04.425 [LIFECYCLE] PID=2232 TID=1 Mode=CLI Event=MUTEX_WAIT_BEGIN Name="Global\JokiAutomation_Burst_2932d159247341f2ad425775f02e7e09"&#xD;
+07.12.2026 16:59:04.427 [LIFECYCLE] PID=2232 TID=1 Mode=CLI Event=MUTEX_ACQUIRED Acquired=False&#xD;
+07.12.2026 16:59:04.940 [LIFECYCLE] PID=2232 TID=1 Mode=FORWARDER Event=FORWARDER_INSTANCE_SELECTED Args="Predigt"&#xD;
+07.12.2026 16:59:04.949 [LIFECYCLE] PID=2232 TID=1 Mode=FORWARDER Event=PIPE_FORWARD_BEGIN RequestId=ab7959a8e8c84732af68a67352e58bd3 Source=FORWARDER WaitMode=WaitForScene TimeoutMs=90000 Args="Predigt"&#xD;
+07.12.2026 16:59:04.953 [LIFECYCLE] PID=2232 TID=1 Mode=FORWARDER Event=PIPE_CONNECT_ATTEMPT RequestId=ab7959a8e8c84732af68a67352e58bd3 Attempt=1&#xD;
+07.12.2026 16:59:07.536 [LIFECYCLE] PID=2232 TID=4 Mode=FORWARDER Event=PIPE_CONNECTED RequestId=ab7959a8e8c84732af68a67352e58bd3&#xD;
+07.12.2026 16:59:07.544 [LIFECYCLE] PID=2232 TID=9 Mode=FORWARDER Event=PIPE_REQUEST_SENT RequestId=ab7959a8e8c84732af68a67352e58bd3&#xD;
+07.12.2026 16:59:24.802 [LIFECYCLE] PID=2232 TID=10 Mode=FORWARDER Event=PIPE_ACK_RECEIVED RequestId=ab7959a8e8c84732af68a67352e58bd3 Accepted=True Completed=True State=Completed ExitCode=0&#xD;
+07.12.2026 16:59:24.805 [LIFECYCLE] PID=2232 TID=10 Mode=FORWARDER Event=PIPE_FORWARD_SUCCESS RequestId=ab7959a8e8c84732af68a67352e58bd3 ExitCode=0&#xD;
+07.12.2026 16:59:24.806 [LIFECYCLE] PID=2232 TID=1 Mode=FORWARDER Event=FORWARDER_EXIT RequestId=ab7959a8e8c84732af68a67352e58bd3 ExitCode=0&#xD;
+07.12.2026 16:59:24.808 [LIFECYCLE] PID=2232 TID=1 Mode=CLI Event=MAIN_FINALLY_ENTER MutexAcquired=False&#xD;
+07.12.2026 16:59:24.809 [LIFECYCLE] PID=2232 TID=1 Mode=CLI Event=PROCESS_END_REACHED ExitCode=0 ShutdownInProgress=False&#xD;
+07.12.2026 16:59:24.810 [LIFECYCLE] PID=2232 TID=1 Mode=CLI Event=MAIN_EXIT ExitCode=0&#xD;
+&#xD;
+&#xD;
+07.12.2026 16:59:04.609 [LIFECYCLE] PID=5156 TID=1 Mode=CLI Event=MAIN_ENTER Args="Text" Cwd="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release" Exe="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release\\JokiAutomation.exe"&#xD;
+07.12.2026 16:59:04.898 [LIFECYCLE] PID=5156 TID=1 Mode=CLI Event=MUTEX_WAIT_BEGIN Name="Global\JokiAutomation_Burst_2932d159247341f2ad425775f02e7e09"&#xD;
+07.12.2026 16:59:04.900 [LIFECYCLE] PID=5156 TID=1 Mode=CLI Event=MUTEX_ACQUIRED Acquired=False&#xD;
+07.12.2026 16:59:04.903 [LIFECYCLE] PID=5156 TID=1 Mode=FORWARDER Event=FORWARDER_INSTANCE_SELECTED Args="Text"&#xD;
+07.12.2026 16:59:04.914 [LIFECYCLE] PID=5156 TID=1 Mode=FORWARDER Event=PIPE_FORWARD_BEGIN RequestId=e9fe9b843faa4282a70414f5320ec74e Source=FORWARDER WaitMode=WaitForScene TimeoutMs=90000 Args="Text"&#xD;
+07.12.2026 16:59:04.916 [LIFECYCLE] PID=5156 TID=1 Mode=FORWARDER Event=PIPE_CONNECT_ATTEMPT RequestId=e9fe9b843faa4282a70414f5320ec74e Attempt=1&#xD;
+07.12.2026 16:59:07.539 [LIFECYCLE] PID=5156 TID=4 Mode=FORWARDER Event=PIPE_CONNECTED RequestId=e9fe9b843faa4282a70414f5320ec74e&#xD;
+07.12.2026 16:59:07.546 [LIFECYCLE] PID=5156 TID=5 Mode=FORWARDER Event=PIPE_REQUEST_SENT RequestId=e9fe9b843faa4282a70414f5320ec74e&#xD;
+07.12.2026 16:59:28.597 [LIFECYCLE] PID=5156 TID=6 Mode=FORWARDER Event=PIPE_ACK_RECEIVED RequestId=e9fe9b843faa4282a70414f5320ec74e Accepted=True Completed=True State=Completed ExitCode=0&#xD;
+07.12.2026 16:59:28.600 [LIFECYCLE] PID=5156 TID=6 Mode=FORWARDER Event=PIPE_FORWARD_SUCCESS RequestId=e9fe9b843faa4282a70414f5320ec74e ExitCode=0&#xD;
+07.12.2026 16:59:28.602 [LIFECYCLE] PID=5156 TID=1 Mode=FORWARDER Event=FORWARDER_EXIT RequestId=e9fe9b843faa4282a70414f5320ec74e ExitCode=0&#xD;
+07.12.2026 16:59:28.604 [LIFECYCLE] PID=5156 TID=1 Mode=CLI Event=MAIN_FINALLY_ENTER MutexAcquired=False&#xD;
+07.12.2026 16:59:28.605 [LIFECYCLE] PID=5156 TID=1 Mode=CLI Event=PROCESS_END_REACHED ExitCode=0 ShutdownInProgress=False&#xD;
+07.12.2026 16:59:28.607 [LIFECYCLE] PID=5156 TID=1 Mode=CLI Event=MAIN_EXIT ExitCode=0&#xD;
+&#xD;
+&#xD;
+07.12.2026 16:59:04.793 [LIFECYCLE] PID=20824 TID=1 Mode=CLI Event=MAIN_ENTER Args="Gebet" Cwd="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release" Exe="I:\\MyGitRepos\\JoKiAutomation\\JokiAutomation\\JokiAutomation\\bin\\x64\\Release\\JokiAutomation.exe"&#xD;
+07.12.2026 16:59:04.899 [LIFECYCLE] PID=20824 TID=1 Mode=CLI Event=MUTEX_WAIT_BEGIN Name="Global\JokiAutomation_Burst_2932d159247341f2ad425775f02e7e09"&#xD;
+07.12.2026 16:59:04.902 [LIFECYCLE] PID=20824 TID=1 Mode=CLI Event=MUTEX_ACQUIRED Acquired=False&#xD;
+07.12.2026 16:59:04.904 [LIFECYCLE] PID=20824 TID=1 Mode=FORWARDER Event=FORWARDER_INSTANCE_SELECTED Args="Gebet"&#xD;
+07.12.2026 16:59:04.915 [LIFECYCLE] PID=20824 TID=1 Mode=FORWARDER Event=PIPE_FORWARD_BEGIN RequestId=608c807b85d949d69f279c5e7b165f61 Source=FORWARDER WaitMode=WaitForScene TimeoutMs=90000 Args="Gebet"&#xD;
+07.12.2026 16:59:04.917 [LIFECYCLE] PID=20824 TID=1 Mode=FORWARDER Event=PIPE_CONNECT_ATTEMPT RequestId=608c807b85d949d69f279c5e7b165f61 Attempt=1&#xD;
+07.12.2026 16:59:07.522 [LIFECYCLE] PID=20824 TID=4 Mode=FORWARDER Event=PIPE_CONNECTED RequestId=608c807b85d949d69f279c5e7b165f61&#xD;
+07.12.2026 16:59:07.535 [LIFECYCLE] PID=20824 TID=5 Mode=FORWARDER Event=PIPE_REQUEST_SENT RequestId=608c807b85d949d69f279c5e7b165f61&#xD;
+07.12.2026 16:59:20.851 [LIFECYCLE] PID=20824 TID=6 Mode=FORWARDER Event=PIPE_ACK_RECEIVED RequestId=608c807b85d949d69f279c5e7b165f61 Accepted=True Completed=True State=Completed ExitCode=0&#xD;
+07.12.2026 16:59:20.854 [LIFECYCLE] PID=20824 TID=6 Mode=FORWARDER Event=PIPE_FORWARD_SUCCESS RequestId=608c807b85d949d69f279c5e7b165f61 ExitCode=0&#xD;
+07.12.2026 16:59:20.856 [LIFECYCLE] PID=20824 TID=1 Mode=FORWARDER Event=FORWARDER_EXIT RequestId=608c807b85d949d69f279c5e7b165f61 ExitCode=0&#xD;
+07.12.2026 16:59:20.859 [LIFECYCLE] PID=20824 TID=1 Mode=CLI Event=MAIN_FINALLY_ENTER MutexAcquired=False&#xD;
+07.12.2026 16:59:20.861 [LIFECYCLE] PID=20824 TID=1 Mode=CLI Event=PROCESS_END_REACHED ExitCode=0 ShutdownInProgress=False&#xD;
+07.12.2026 16:59:20.863 [LIFECYCLE] PID=20824 TID=1 Mode=CLI Event=MAIN_EXIT ExitCode=0&#xD;
+&#xD;
+&#xD;
+  Expected: False&#xD;
+  But was:  True&#xD;
+</Message>
+          <StackTrace>   bei JokiAutomation.Tests.LifecycleRegressionTests.&lt;Burst_PrimaryAndForwarders_DoNotProduceLifecycleTimeoutMarkers&gt;d__11.MoveNext() in /src/JokiAutomation.Tests/JokiAutomation.LifecycleTests.cs:Zeile 539.&#xD;
+--- Ende der Stapelüberwachung vom vorhergehenden Ort, an dem die Ausnahme ausgelöst wurde ---&#xD;
+   bei System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw()&#xD;
+   bei System.Runtime.CompilerServices.TaskAwaiter.HandleNonSuccessAndDebuggerNotification(Task task)&#xD;
+   bei System.Runtime.CompilerServices.TaskAwaiter`1.GetResult()&#xD;
+   bei NUnit.Framework.Internal.TaskAwaitAdapter.GenericAdapter`1.BlockUntilCompleted()&#xD;
+   bei NUnit.Framework.Internal.MessagePumpStrategy.NoMessagePumpStrategy.WaitForCompletion(AwaitAdapter awaiter)&#xD;
+   bei NUnit.Framework.Internal.AsyncToSyncAdapter.Await(Func`1 invoke)&#xD;
+   bei NUnit.Framework.Internal.Commands.TestMethodCommand.RunTestMethod(TestExecutionContext context)&#xD;
+   bei NUnit.Framework.Internal.Commands.TestMethodCommand.Execute(TestExecutionContext context)&#xD;
+   bei NUnit.Framework.Internal.Execution.SimpleWorkItem.&lt;&gt;c__DisplayClass4_0.&lt;PerformWork&gt;b__0()&#xD;
+   bei NUnit.Framework.Internal.ContextUtils.&lt;&gt;c__DisplayClass1_0`1.&lt;DoIsolated&gt;b__0(Object _)&#xD;
+
+1)    bei JokiAutomation.Tests.LifecycleRegressionTests.&lt;Burst_PrimaryAndForwarders_DoNotProduceLifecycleTimeoutMarkers&gt;d__11.MoveNext() in /src/JokiAutomation.Tests/JokiAutomation.LifecycleTests.cs:Zeile 539.&#xD;
+
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Burst_PrimaryAndForwarders_DoNotProduceLifecycleTimeoutMarkers" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="4ab9ac33-b49f-7899-0941-e513d3c176fa">
+      <Execution id="d6451c2d-05f5-42e0-9489-76ca0cee702e" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.LifecycleRegressionTests" name="Burst_PrimaryAndForwarders_DoNotProduceLifecycleTimeoutMarkers" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="4ab9ac33-b49f-7899-0941-e513d3c176fa" executionId="d6451c2d-05f5-42e0-9489-76ca0cee702e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="1" executed="1" passed="0" failed="1" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>NUnit Adapter 4.5.0.0: Test execution started&#xD;
+Running selected tests in I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll&#xD;
+   NUnit3TestExecutor discovered 1 of 1 NUnit test cases using Current Discovery mode, Explicit run&#xD;
+NUnit Adapter 4.5.0.0: Test execution complete&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

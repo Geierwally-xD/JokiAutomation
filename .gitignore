@@ -10,6 +10,8 @@ RaspberryPi.cfg
 # Log-Dateien mit sensiblen Laufzeitdaten
 *.log
 RasPiAutomationLog.txt
+*_RasPiAutomationLog.txt
+*_EventTimerLog.txt
 
 # ============================================
 # Build and Release Folders

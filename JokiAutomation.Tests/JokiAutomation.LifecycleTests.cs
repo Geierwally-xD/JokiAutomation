@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
 
@@ -95,7 +96,350 @@ namespace JokiAutomation.Tests
 
         [Test]
         [Category("Lifecycle")]
+        public async Task PrimaryCrash_SecondaryTakesOverAndProcessesCommand()
+        {
+            string suffix = Guid.NewGuid().ToString("N");
+            string mutex = $"Global\\JokiAutomation_Crash_{suffix}";
+            string pipe = $"JokiAutomation.Crash.{suffix}";
+
+            ProcessResult primary = await RunAsync(
+                $"--primary-crash-primary --mutex={mutex} --pipe={pipe} --timeoutMs=3000",
+                TimeSpan.FromSeconds(8));
+
+            Assert.That(primary.Combined, Does.Contain("TEST_PRIMARY_CRASH PRIMARY_READY"), primary.Combined);
+
+            ProcessResult secondary = await RunAsync(
+                $"--primary-crash-secondary --mutex={mutex} --pipe={pipe} --timeoutMs=5000",
+                TimeSpan.FromSeconds(15));
+
+            Assert.That(secondary.ExitCode, Is.EqualTo(0), secondary.Combined);
+            Assert.That(secondary.Combined, Does.Contain("TEST_PRIMARY_CRASH TAKEOVER_SUCCESS"), secondary.Combined);
+            Assert.That(secondary.Combined, Does.Contain("TEST_PRIMARY_CRASH PIPE_SERVER_STARTED"), secondary.Combined);
+            Assert.That(secondary.Combined, Does.Contain("TEST_PRIMARY_CRASH COMMAND_PROCESSED"), secondary.Combined);
+        }
+
+        [Test]
+        [Category("Lifecycle")]
         public async Task PipeServer_MultipleConcurrentForwarders_AllReceiveResponses()
+        {
+            await Run500ForwardersAndAssertAsync();
+        }
+
+        private async Task Run500ForwardersAndAssertAsync()
+        {
+            const int clientCount = 500;
+            const int serialCommandNumberWidth = 2;
+
+            string suffix = Guid.NewGuid().ToString("N");
+            string pipe = $"JokiAutomation.Test.Multi.{suffix}";
+            string exeDirectory = Path.GetDirectoryName(_exePath) ?? string.Empty;
+            string smokeLogPath = Path.Combine(exeDirectory, "RasPiAutomationLog.Smoke." + pipe + ".txt");
+
+            ProcessResult result = await RunAsync(
+                $"--pipe-concurrency-smoke --smoke-log --pipe={pipe} --clients={clientCount} --commandDelayMs=5 --launchDelayMs=2 --timeoutMs=120000",
+                TimeSpan.FromSeconds(150));
+
+            Assert.That(result.TimedOut, Is.False, result.Combined);
+            Assert.That(result.ExitCode, Is.EqualTo(0), result.Combined);
+
+            string[] stdoutLines = result.StdOut
+                .Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
+                .Select(l => l.Trim())
+                .ToArray();
+
+            var expectedCommands = new HashSet<string>(
+                Enumerable.Range(1, clientCount).Select(i => $"BurstTest_{i.ToString().PadLeft(serialCommandNumberWidth, '0')}"),
+                StringComparer.Ordinal);
+            Assert.That(expectedCommands.Count, Is.EqualTo(clientCount));
+
+            // TEST_CLIENT_RESULT Command=<cmd> ExitCode=<n> Accepted=<True|False> Completed=<True|False> State=<s>
+            var clientRegex = new Regex(@"^TEST_CLIENT_RESULT Command=(\S+) ExitCode=(-?\d+) Accepted=(True|False) Completed=(True|False) State=(\S+)$", RegexOptions.CultureInvariant);
+            string[] clientLines = stdoutLines.Where(l => l.StartsWith("TEST_CLIENT_RESULT ", StringComparison.Ordinal)).ToArray();
+            Assert.That(clientLines.Length, Is.EqualTo(clientCount), "Anzahl TEST_CLIENT_RESULT-Zeilen");
+            var clientCommands = new List<string>();
+            foreach (string line in clientLines)
+            {
+                Match m = clientRegex.Match(line);
+                Assert.That(m.Success, Is.True, "Unerwartetes TEST_CLIENT_RESULT-Format: " + line);
+                Assert.That(m.Groups[2].Value, Is.EqualTo("0"), "ExitCode != 0: " + line);
+                Assert.That(m.Groups[3].Value, Is.EqualTo("True"), "Accepted != True: " + line);
+                clientCommands.Add(m.Groups[1].Value);
+            }
+            Assert.That(clientCommands.Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(clientCount), "Doppelte Commands in TEST_CLIENT_RESULT");
+            Assert.That(expectedCommands.SetEquals(clientCommands), Is.True, "TEST_CLIENT_RESULT-Commands weichen von BurstTest_01..BurstTest_500 ab");
+
+            // TEST_COMMAND_COUNT Command=<cmd> Count=<n>
+            var commandRegex = new Regex(@"^TEST_COMMAND_COUNT Command=(\S+) Count=(\d+)$", RegexOptions.CultureInvariant);
+            string[] commandLines = stdoutLines.Where(l => l.StartsWith("TEST_COMMAND_COUNT ", StringComparison.Ordinal)).ToArray();
+            Assert.That(commandLines.Length, Is.EqualTo(clientCount), "Anzahl TEST_COMMAND_COUNT-Zeilen");
+            var commandCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (string line in commandLines)
+            {
+                Match m = commandRegex.Match(line);
+                Assert.That(m.Success, Is.True, "Unerwartetes TEST_COMMAND_COUNT-Format: " + line);
+                Assert.That(commandCounts.ContainsKey(m.Groups[1].Value), Is.False, "Doppelte TEST_COMMAND_COUNT-Zeile: " + line);
+                commandCounts[m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
+            }
+            Assert.That(expectedCommands.SetEquals(commandCounts.Keys), Is.True, "TEST_COMMAND_COUNT-Commands weichen von BurstTest_01..BurstTest_500 ab");
+            Assert.That(commandCounts.Where(p => p.Value != 1).Select(p => p.Key + "=" + p.Value).ToArray(), Is.Empty, "Commands mit Count != 1");
+
+            // TEST_REQUEST_COUNT RequestId=<id> Count=<n>
+            var requestRegex = new Regex(@"^TEST_REQUEST_COUNT RequestId=([0-9a-fA-F]+) Count=(\d+)$", RegexOptions.CultureInvariant);
+            string[] requestLines = stdoutLines.Where(l => l.StartsWith("TEST_REQUEST_COUNT ", StringComparison.Ordinal)).ToArray();
+            Assert.That(requestLines.Length, Is.EqualTo(clientCount), "Anzahl TEST_REQUEST_COUNT-Zeilen");
+            var requestCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (string line in requestLines)
+            {
+                Match m = requestRegex.Match(line);
+                Assert.That(m.Success, Is.True, "Unerwartetes TEST_REQUEST_COUNT-Format: " + line);
+                Assert.That(requestCounts.ContainsKey(m.Groups[1].Value), Is.False, "Doppelte TEST_REQUEST_COUNT-Zeile: " + line);
+                requestCounts[m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
+            }
+            Assert.That(requestCounts.Count, Is.EqualTo(clientCount), "Eindeutige RequestIds in TEST_REQUEST_COUNT");
+            Assert.That(requestCounts.Where(p => p.Value != 1).Select(p => p.Key + "=" + p.Value).ToArray(), Is.Empty, "Requests mit Count != 1");
+
+            // Host-Metriken: jeweils genau einmal vorhanden
+            Assert.That(stdoutLines.Count(l => l.StartsWith("TEST_METRIC LOST_COMMANDS ", StringComparison.Ordinal)), Is.EqualTo(1), "LOST_COMMANDS genau einmal");
+            Assert.That(stdoutLines.Count(l => l == "TEST_METRIC LOST_COMMANDS Count=0"), Is.EqualTo(1), "TEST_METRIC LOST_COMMANDS Count=0");
+            Assert.That(stdoutLines.Count(l => l.StartsWith("TEST_METRIC SUCCESSFUL_FORWARDINGS ", StringComparison.Ordinal)), Is.EqualTo(1), "SUCCESSFUL_FORWARDINGS genau einmal");
+            Assert.That(stdoutLines.Count(l => l == $"TEST_METRIC SUCCESSFUL_FORWARDINGS Count={clientCount}"), Is.EqualTo(1), "TEST_METRIC SUCCESSFUL_FORWARDINGS Count=500");
+
+            // Lifecycle-Log: nur Zeilen des Host-Prozesses dieses Laufs (PID aus MAIN_ENTER mit eindeutigem Pipe-Namen)
+            Assert.That(File.Exists(smokeLogPath), Is.True, "Smoke-Logdatei des Hosts fehlt");
+            string newLog = ReadAppendedLog(smokeLogPath, 0);
+            string[] logLines = newLog.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            string[] mainEnterLines = logLines
+                .Where(l => l.Contains("Event=MAIN_ENTER") && l.Contains("--pipe=" + pipe))
+                .ToArray();
+            Assert.That(mainEnterLines.Length, Is.EqualTo(1), "Genau ein MAIN_ENTER dieses Laufs im Log erwartet");
+            Match pidMatch = Regex.Match(mainEnterLines[0], @"PID=(\d+) ");
+            Assert.That(pidMatch.Success, Is.True, "PID in MAIN_ENTER nicht gefunden");
+            string hostPid = pidMatch.Groups[1].Value;
+
+            var eventRegex = new Regex(@"PID=(?<pid>\d+) TID=\d+ Mode=(?<mode>\w+) Event=(?<evt>\w+)(?: RequestId=(?<rid>[0-9a-f]{32}))?", RegexOptions.CultureInvariant);
+            var forwarderEvents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var forwarderTimes = new Dictionary<string, List<DateTime>>(StringComparer.Ordinal);
+            int missingTimestamps = 0;
+            int hostLogLines = 0;
+            int ackTimeoutEvents = 0;
+            int connectFailedEvents = 0;
+            foreach (string line in logLines)
+            {
+                Match m = eventRegex.Match(line);
+                if (!m.Success || m.Groups["pid"].Value != hostPid)
+                {
+                    continue;
+                }
+
+                hostLogLines++;
+                string evt = m.Groups["evt"].Value;
+                if (evt == "PIPE_ACK_TIMEOUT") ackTimeoutEvents++;
+                if (evt == "PIPE_CONNECT_FAILED") connectFailedEvents++;
+
+                if (m.Groups["mode"].Value == "FORWARDER" && m.Groups["rid"].Success)
+                {
+                    List<string> list;
+                    if (!forwarderEvents.TryGetValue(m.Groups["rid"].Value, out list))
+                    {
+                        list = new List<string>();
+                        forwarderEvents[m.Groups["rid"].Value] = list;
+                    }
+
+                    list.Add(evt);
+
+                    DateTime ts;
+                    if (line.Length >= 23 && DateTime.TryParseExact(line.Substring(0, 23), "dd.MM.yyyy HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out ts))
+                    {
+                        List<DateTime> tsList;
+                        if (!forwarderTimes.TryGetValue(m.Groups["rid"].Value, out tsList))
+                        {
+                            tsList = new List<DateTime>();
+                            forwarderTimes[m.Groups["rid"].Value] = tsList;
+                        }
+
+                        tsList.Add(ts);
+                    }
+                    else
+                    {
+                        missingTimestamps++;
+                    }
+                }
+            }
+
+            Assert.That(ackTimeoutEvents, Is.EqualTo(0), "PIPE_ACK_TIMEOUT");
+            Assert.That(connectFailedEvents, Is.EqualTo(0), "PIPE_CONNECT_FAILED");
+            Assert.That(newLog, Does.Not.Contain("Event=PIPE_ACK_TIMEOUT RequestId="), "PIPE_ACK_TIMEOUT im Log");
+            Assert.That(newLog, Does.Not.Contain("Event=PIPE_CONNECT_FAILED RequestId="), "PIPE_CONNECT_FAILED im Log");
+
+            Assert.That(forwarderEvents.Count, Is.EqualTo(clientCount), "Eindeutige RequestIds mit Forwarder-Ereignissen");
+            Assert.That(forwarderEvents.Values.Count(v => v.Count(e => e == "PIPE_FORWARD_BEGIN") == 1), Is.EqualTo(clientCount), "Genau ein PIPE_FORWARD_BEGIN je RequestId");
+            Assert.That(new HashSet<string>(forwarderEvents.Keys, StringComparer.OrdinalIgnoreCase).SetEquals(requestCounts.Keys), Is.True,
+                "RequestIds im Log weichen von TEST_REQUEST_COUNT ab");
+
+            // Vollstaendige Forwarder-Ereignisfolge je RequestId (ForwardAsync: bis zu 3 Versuche, Timeout -> Retry)
+            string[] successTail = { "PIPE_CONNECT_ATTEMPT", "PIPE_CONNECTED", "PIPE_REQUEST_SENT", "PIPE_ACK_RECEIVED", "PIPE_FORWARD_SUCCESS" };
+            int totalTimeouts = 0;
+            int maxTimeoutsPerRequest = 0;
+            int affectedRequests = 0;
+            foreach (KeyValuePair<string, List<string>> pair in forwarderEvents)
+            {
+                List<string> events = pair.Value;
+                string description = $"RequestId={pair.Key} Events=[{string.Join(",", events)}]";
+                Assert.That(events[0], Is.EqualTo("PIPE_FORWARD_BEGIN"), "Erstes Ereignis: " + description);
+
+                int index = 1;
+                int timeouts = 0;
+                while (index + 2 < events.Count
+                    && events[index] == "PIPE_CONNECT_ATTEMPT"
+                    && events[index + 1] == "PIPE_CONNECT_TIMEOUT")
+                {
+                    Assert.That(events[index + 2], Is.EqualTo("PIPE_CONNECT_RETRY"), "Timeout ohne nachfolgenden Retry: " + description);
+                    timeouts++;
+                    index += 3;
+                }
+
+                Assert.That(timeouts, Is.LessThanOrEqualTo(2), "Mehr Timeouts als Retries moeglich: " + description);
+                Assert.That(events.Skip(index).ToArray(), Is.EqualTo(successTail), "Ereignisfolge nach Timeouts/Retries: " + description);
+
+                totalTimeouts += timeouts;
+                if (timeouts > 0)
+                {
+                    affectedRequests++;
+                }
+
+                if (timeouts > maxTimeoutsPerRequest)
+                {
+                    maxTimeoutsPerRequest = timeouts;
+                }
+            }
+
+            int successfulForwardings = forwarderEvents.Values.Count(v => v.Count(e => e == "PIPE_FORWARD_SUCCESS") == 1);
+            Assert.That(successfulForwardings, Is.EqualTo(clientCount), "Requests mit genau einem PIPE_FORWARD_SUCCESS");
+
+            Assert.That(stdoutLines.Count(l => l == "TEST_METRIC SMOKE_LOG_WRITE_ERRORS Count=0"), Is.EqualTo(1), "SMOKE_LOG_WRITE_ERRORS genau einmal und ohne Fehler");
+            Assert.That(stdoutLines.Count(l => l == "TEST_METRIC SMOKE_LOG_CLOSED Count=1"), Is.EqualTo(1), "SMOKE_LOG_CLOSED genau einmal und erfolgreich");
+
+            // Zusaetzliche Host-Metriken (Instrumentierung)
+            Func<string, string, string> metricValue = (name, field) =>
+            {
+                string[] hits = stdoutLines.Where(l => l.StartsWith("TEST_METRIC " + name + " " + field + "=", StringComparison.Ordinal)).ToArray();
+                Assert.That(hits.Length, Is.EqualTo(1), name + " genau einmal");
+                return hits[0].Substring(("TEST_METRIC " + name + " " + field + "=").Length);
+            };
+            int maxActive = int.Parse(metricValue("MAX_ACTIVE_FORWARDERS", "Count"), System.Globalization.CultureInfo.InvariantCulture);
+            int finalActive = int.Parse(metricValue("ACTIVE_FORWARDERS_FINAL", "Count"), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(maxActive, Is.LessThanOrEqualTo(16), "MAX_ACTIVE_FORWARDERS");
+            Assert.That(maxActive, Is.GreaterThanOrEqualTo(1), "MAX_ACTIVE_FORWARDERS >= 1");
+            Assert.That(finalActive, Is.EqualTo(0), "ACTIVE_FORWARDERS_FINAL");
+            Assert.That(metricValue("FORWARD_DURATION_SAMPLES", "Count"), Is.EqualTo(clientCount.ToString()), "FORWARD_DURATION_SAMPLES");
+            foreach (string durationMetric in new[] { "FORWARD_DURATION_MIN_MS", "FORWARD_DURATION_AVG_MS", "FORWARD_DURATION_P50_MS", "FORWARD_DURATION_P95_MS", "FORWARD_DURATION_P99_MS", "FORWARD_DURATION_MAX_MS" })
+            {
+                TestContext.Out.WriteLine($"TEST_INFO {durationMetric} Value={metricValue(durationMetric, "Value")}");
+            }
+            foreach (string phaseMetric in new[] { "SEMAPHORE_WAIT_AVG_MS", "SEMAPHORE_WAIT_MAX_MS", "HOST_TOTAL_MS", "FIRST_LAUNCH_MS", "LAST_LAUNCH_MS", "FIRST_FORWARD_START_MS", "LAST_FORWARD_START_MS", "FIRST_FORWARD_END_MS", "LAST_FORWARD_END_MS", "AVG_ACTIVE_FORWARDERS" })
+            {
+                TestContext.Out.WriteLine($"TEST_INFO {phaseMetric} Value={metricValue(phaseMetric, "Value")}");
+            }
+            Assert.That(metricValue("DISPATCH_SAMPLES", "Count"), Is.EqualTo(clientCount.ToString()), "DISPATCH_SAMPLES");
+            Assert.That(metricValue("DISPATCH_UNIQUE_REQUESTS", "Count"), Is.EqualTo(clientCount.ToString()), "DISPATCH_UNIQUE_REQUESTS");
+            Assert.That(metricValue("DISPATCH_NEGATIVE_SAMPLES", "Count"), Is.EqualTo("0"), "DISPATCH_NEGATIVE_SAMPLES");
+            TestContext.Out.WriteLine($"TEST_INFO DISPATCH_SAMPLES Count={metricValue("DISPATCH_SAMPLES", "Count")}");
+            foreach (string dispatchPhase in new[] { "DISPATCH_WAIT", "DISPATCH_PROCESS" })
+            {
+                foreach (string dispatchSuffix in new[] { "MIN_MS", "AVG_MS", "P50_MS", "P95_MS", "P99_MS", "MAX_MS", "TOTAL_MS" })
+                {
+                    TestContext.Out.WriteLine($"TEST_INFO {dispatchPhase}_{dispatchSuffix} Value={metricValue(dispatchPhase + "_" + dispatchSuffix, "Value")}");
+                }
+            }
+            TestContext.Out.WriteLine($"TEST_INFO MAX_ACTIVE_FORWARDERS Count={maxActive}");
+            TestContext.Out.WriteLine($"TEST_INFO ACTIVE_FORWARDERS_FINAL Count={finalActive}");
+
+            // Logging-Probe-Metriken (reine Diagnose, keine Performance-Grenzwerte)
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            int logSamples = int.Parse(metricValue("LOG_SAMPLES", "Count"), inv);
+            int logSamplesDropped = int.Parse(metricValue("LOG_SAMPLES_DROPPED", "Count"), inv);
+            Assert.That(logSamples, Is.GreaterThan(0), "LOG_SAMPLES");
+            Assert.That(metricValue("LOG_SAMPLES_INCOMPLETE", "Count"), Is.EqualTo("0"), "LOG_SAMPLES_INCOMPLETE");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_SAMPLES Count={logSamples}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_SAMPLES_DROPPED Count={logSamplesDropped}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_FILE_RETRIES Count={int.Parse(metricValue("LOG_FILE_RETRIES", "Count"), inv)}");
+            foreach (string logPhase in new[] { "LOG_PREP", "LOG_LOCK_WAIT", "LOG_FILE_WRITE", "LOG_CONSOLE_WRITE" })
+            {
+                Func<string, double> lv = s => double.Parse(metricValue(logPhase + "_" + s, "Value"), inv);
+                double lMin = lv("MIN_MS"), lAvg = lv("AVG_MS"), lP50 = lv("P50_MS"), lP95 = lv("P95_MS"), lP99 = lv("P99_MS"), lMax = lv("MAX_MS"), lSum = lv("SUM_MS");
+                Assert.That(lMin, Is.GreaterThanOrEqualTo(0), logPhase + " MIN >= 0");
+                Assert.That(lMin, Is.LessThanOrEqualTo(lP50), logPhase + " MIN <= P50");
+                Assert.That(lP50, Is.LessThanOrEqualTo(lP95), logPhase + " P50 <= P95");
+                Assert.That(lP95, Is.LessThanOrEqualTo(lP99), logPhase + " P95 <= P99");
+                Assert.That(lP99, Is.LessThanOrEqualTo(lMax), logPhase + " P99 <= MAX");
+                Assert.That(lAvg, Is.InRange(lMin - 0.001, lMax + 0.001), logPhase + " AVG in [MIN,MAX]");
+                Assert.That(lSum, Is.GreaterThanOrEqualTo(0), logPhase + " SUM >= 0");
+                TestContext.Out.WriteLine($"TEST_INFO {logPhase} min={lMin:F3} avg={lAvg:F3} p50={lP50:F3} p95={lP95:F3} p99={lP99:F3} max={lMax:F3} sum={lSum:F1}");
+            }
+
+            // Retry-Statistik und Connect-Dauer aus Lifecycle-Ereignissen (Log-Zeitaufloesung: ms)
+            int[] retryBuckets = new int[3];
+            int totalRetries = 0;
+            int maxRetries = 0;
+            var connectMs = new List<double>();
+            var totalMs = new List<double>();
+            var firstTryConnectMs = new List<double>();
+            var retriedConnectMs = new List<double>();
+            foreach (KeyValuePair<string, List<string>> pair in forwarderEvents)
+            {
+                List<string> ev = pair.Value;
+                int retries = ev.Count(e => e == "PIPE_CONNECT_RETRY");
+                Assert.That(retries, Is.InRange(0, 2), "Retries RequestId=" + pair.Key);
+                retryBuckets[retries]++;
+                totalRetries += retries;
+                maxRetries = Math.Max(maxRetries, retries);
+
+                List<DateTime> t;
+                if (forwarderTimes.TryGetValue(pair.Key, out t) && t.Count == ev.Count)
+                {
+                    int firstAttempt = ev.IndexOf("PIPE_CONNECT_ATTEMPT");
+                    int connected = ev.IndexOf("PIPE_CONNECTED");
+                    int success = ev.IndexOf("PIPE_FORWARD_SUCCESS");
+                    double c = (t[connected] - t[firstAttempt]).TotalMilliseconds;
+                    connectMs.Add(c);
+                    (retries == 0 ? firstTryConnectMs : retriedConnectMs).Add(c);
+                    totalMs.Add((t[success] - t[0]).TotalMilliseconds);
+                }
+            }
+
+            Assert.That(retryBuckets.Sum(), Is.EqualTo(clientCount), "Retry-Verteilung summiert sich auf Requests");
+            Assert.That(totalRetries, Is.EqualTo(totalTimeouts), "Retries == Timeouts");
+            Func<List<double>, string> stats = list =>
+            {
+                if (list.Count == 0) return "n=0";
+                var s = list.OrderBy(x => x).ToList();
+                Func<double, double> p = q => s[Math.Min(s.Count - 1, Math.Max(0, (int)Math.Ceiling(q * s.Count) - 1))];
+                return string.Format(System.Globalization.CultureInfo.InvariantCulture, "n={0} min={1:F0} avg={2:F1} p50={3:F0} p95={4:F0} p99={5:F0} max={6:F0}", s.Count, s[0], s.Average(), p(0.5), p(0.95), p(0.99), s[s.Count - 1]);
+            };
+            TestContext.Out.WriteLine($"TEST_INFO REQUESTS_WITHOUT_RETRY Count={retryBuckets[0]}");
+            TestContext.Out.WriteLine($"TEST_INFO REQUESTS_WITH_ONE_RETRY Count={retryBuckets[1]}");
+            TestContext.Out.WriteLine($"TEST_INFO REQUESTS_WITH_TWO_RETRIES Count={retryBuckets[2]}");
+            TestContext.Out.WriteLine($"TEST_INFO TOTAL_CONNECT_RETRIES Count={totalRetries}");
+            TestContext.Out.WriteLine($"TEST_INFO MAX_CONNECT_RETRIES Count={maxRetries}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_CONNECT_MS(first attempt->CONNECTED, all) {stats(connectMs)}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_CONNECT_MS(no retry) {stats(firstTryConnectMs)}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_CONNECT_MS(with retry) {stats(retriedConnectMs)}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_FORWARD_MS(BEGIN->SUCCESS) {stats(totalMs)}");
+            TestContext.Out.WriteLine($"TEST_INFO LOG_LINES_WITHOUT_TIMESTAMP Count={missingTimestamps}");
+            TestContext.Out.WriteLine($"TEST_INFO UNIQUE_REQUESTS Count={forwarderEvents.Count}");
+            TestContext.Out.WriteLine($"TEST_INFO UNIQUE_COMMANDS Count={commandCounts.Count}");
+            TestContext.Out.WriteLine($"TEST_INFO CONNECT_TIMEOUT_EVENTS Count={totalTimeouts}");
+            TestContext.Out.WriteLine($"TEST_INFO CONNECT_TIMEOUT_AFFECTED_REQUESTS Count={affectedRequests}");
+            TestContext.Out.WriteLine($"TEST_INFO MAX_CONNECT_TIMEOUTS_PER_REQUEST Count={maxTimeoutsPerRequest}");
+            TestContext.Out.WriteLine($"TEST_INFO SUCCESSFUL_FORWARDINGS Count={successfulForwardings}");
+            TestContext.Out.WriteLine("TEST_INFO LOST_COMMANDS Count=0");
+            TestContext.Out.WriteLine($"TEST_INFO HOST_PID={hostPid} HOST_LOG_LINES={hostLogLines}");
+        }
+
+        [Test]
+        [Category("Lifecycle")]
+        [Explicit("Legacy 6-client compatibility smoke; use 500-client test for the full requirement.")]
+        public async Task PipeServer_MultipleConcurrentForwarders_6ClientCompatibility()
         {
             string suffix = Guid.NewGuid().ToString("N");
             string pipe = $"JokiAutomation.Test.Multi.{suffix}";

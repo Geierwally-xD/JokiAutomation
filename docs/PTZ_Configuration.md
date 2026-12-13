@@ -141,7 +141,14 @@ PTZ_CAM;true
 # ===== USER CREDENTIALS =====
 USER_Admin;AdminPassword123
 USER_SuperUser;SuperUserPass456
+
+# ===== DROPBOX (optional; required for Dropbox log uploads) =====
+DROPBOX_APP_KEY;YOUR_DROPBOX_APP_KEY
+DROPBOX_APP_SECRET;YOUR_DROPBOX_APP_SECRET
+DROPBOX_REFRESH_TOKEN;YOUR_DROPBOX_REFRESH_TOKEN
 ```
+
+Die Dropbox-Werte sind Zugangsdaten und dürfen nicht veröffentlicht oder committet werden. Tragen Sie die echten Werte ausschließlich in Ihre lokale `Network.cfg` ein; diese Datei ist durch `.gitignore` ausgeschlossen. Die Platzhalter oben sind Beispiele und müssen durch die Werte Ihrer Dropbox-App ersetzt werden.
 
 ## Log-Ausgaben
 

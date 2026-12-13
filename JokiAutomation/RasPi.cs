@@ -1,4 +1,4 @@
-﻿using System;
+﻿Improve automation lifecycle handling and add regression testsImprove automation lifecycle handling and add regression testsusing System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -778,6 +778,8 @@ namespace JokiAutomation
             return await Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                long totalStartTs = Stopwatch.GetTimestamp();
+                int timeoutMs = (int)timeout.TotalMilliseconds;
 
                 var keybAuth = new KeyboardInteractiveAuthenticationMethod(username);
                 var pauth = new PasswordAuthenticationMethod(username, password);
@@ -802,6 +804,8 @@ namespace JokiAutomation
                     sshClient.KeepAliveInterval = TimeSpan.FromSeconds(30);
 
                     Stopwatch connectStopwatch = Stopwatch.StartNew();
+                    long connectStartTs = Stopwatch.GetTimestamp();
+                    LogSshDiagnostic("SSH_CONNECT_BEGIN", $"Host={host} Port={port} TimeoutMs={timeoutMs}");
                     RasPi.LogSshLifecycle($"[SSH_CONNECT_BEGIN] Host='{host}' TimeoutMs={(int)timeout.TotalMilliseconds}");
 
                     try
@@ -809,16 +813,19 @@ namespace JokiAutomation
                         sshClient.Connect();
                         connectStopwatch.Stop();
                         RasPi.LogSshLifecycle($"[SSH_CONNECT_END] Host='{host}' DurationMs={connectStopwatch.ElapsedMilliseconds}");
+                        LogSshDiagnostic("SSH_CONNECT_SUCCESS", $"Host={host} PhaseDurationMs={ElapsedMs(connectStartTs)} TotalMs={ElapsedMs(totalStartTs)} TimeoutMs={timeoutMs}");
                     }
                     catch (OperationCanceledException ex)
                     {
                         connectStopwatch.Stop();
+                        LogSshDiagnostic("SSH_CONNECT_FAILED", $"Phase=Connect Host={host} ExceptionType={ex.GetType().Name} PhaseDurationMs={ElapsedMs(connectStartTs)} TotalMs={ElapsedMs(totalStartTs)} TimeoutMs={timeoutMs}");
                         RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Connect Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={connectStopwatch.ElapsedMilliseconds}");
                         throw;
                     }
                     catch (Exception ex)
                     {
                         connectStopwatch.Stop();
+                        LogSshDiagnostic("SSH_CONNECT_FAILED", $"Phase=Connect Host={host} ExceptionType={ex.GetType().Name} PhaseDurationMs={ElapsedMs(connectStartTs)} TotalMs={ElapsedMs(totalStartTs)} TimeoutMs={timeoutMs}");
                         RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Connect Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={connectStopwatch.ElapsedMilliseconds}");
                         throw;
                     }
@@ -827,6 +834,8 @@ namespace JokiAutomation
                     cmd.CommandTimeout = timeout;
 
                     Stopwatch commandStopwatch = Stopwatch.StartNew();
+                    long commandStartTs = Stopwatch.GetTimestamp();
+                    LogSshDiagnostic("SSH_COMMAND_BEGIN", $"Host={host} TimeoutMs={timeoutMs}");
                     RasPi.LogSshLifecycle($"[SSH_COMMAND_BEGIN] Command='{command}' TimeoutMs={(int)timeout.TotalMilliseconds}");
 
                     try
@@ -834,16 +843,19 @@ namespace JokiAutomation
                         cmd.Execute();
                         commandStopwatch.Stop();
                         RasPi.LogSshLifecycle($"[SSH_COMMAND_END] Command='{command}' DurationMs={commandStopwatch.ElapsedMilliseconds} ExitStatus={cmd.ExitStatus}");
+                        LogSshDiagnostic("SSH_COMMAND_SUCCESS", $"Host={host} ExitStatus={cmd.ExitStatus} PhaseDurationMs={ElapsedMs(commandStartTs)} TotalMs={ElapsedMs(totalStartTs)} TimeoutMs={timeoutMs}");
                     }
                     catch (OperationCanceledException ex)
                     {
                         commandStopwatch.Stop();
+                        LogSshDiagnostic("SSH_COMMAND_FAILED", $"Phase=Execute Host={host} ExceptionType={ex.GetType().Name} PhaseDurationMs={ElapsedMs(commandStartTs)} TotalMs={ElapsedMs(totalStartTs)} TimeoutMs={timeoutMs}");
                         RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Command Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={commandStopwatch.ElapsedMilliseconds}");
                         throw;
                     }
                     catch (Exception ex)
                     {
                         commandStopwatch.Stop();
+                        LogSshDiagnostic("SSH_COMMAND_FAILED", $"Phase=Execute Host={host} ExceptionType={ex.GetType().Name} PhaseDurationMs={ElapsedMs(commandStartTs)} TotalMs={ElapsedMs(totalStartTs)} TimeoutMs={timeoutMs}");
                         RasPi.LogSshLifecycle($"[SSH_EXCEPTION] Phase=Command Type={ex.GetType().Name} Message='{ex.Message}' DurationMs={commandStopwatch.ElapsedMilliseconds}");
                         throw;
                     }
@@ -859,6 +871,25 @@ namespace JokiAutomation
                     return result;
                 }
             }, cancellationToken);
+        }
+
+        private static long ElapsedMs(long startTimestamp)
+        {
+            return (Stopwatch.GetTimestamp() - startTimestamp) * 1000L / Stopwatch.Frequency;
+        }
+
+        private static void LogSshDiagnostic(string eventName, string details)
+        {
+            try
+            {
+                string message = $"{DateTime.Now:dd.MM.yyyy HH:mm:ss.fff} [LIFECYCLE] PID={Process.GetCurrentProcess().Id} TID={Thread.CurrentThread.ManagedThreadId} Mode=SSH Event={eventName} {details}";
+                RasPi.SshLogSinkForTests?.Invoke(message);
+                WinFormsExtensions.writeLog(System.Reflection.Assembly.GetExecutingAssembly().Location, message);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[SSH-DIAG-LOGGING-ERROR] {ex.GetType().Name}: {ex.Message}");
+            }
         }
     }
 }

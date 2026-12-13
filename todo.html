@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Todo-Liste</title>
+  <style>
+	:root { color-scheme: light; font-family: system-ui, sans-serif; }
+	body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f6f8; }
+	main { width: min(520px, calc(100% - 32px)); background: white; border-radius: 16px; padding: 24px; box-shadow: 0 10px 30px #0001; }
+	h1 { margin-top: 0; }
+	form { display: flex; gap: 8px; }
+	input { flex: 1; padding: 12px; border: 1px solid #ccd3da; border-radius: 8px; }
+	button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+	form button { background: #2563eb; color: white; }
+	ul { list-style: none; padding: 0; margin: 20px 0 0; }
+	li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #edf0f2; }
+	li span { flex: 1; }
+	li.done span { text-decoration: line-through; color: #7b8794; }
+	li button { background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <main>
+	<h1>Todo-Liste</h1>
+	<form id="todo-form">
+	  <input id="todo-input" aria-label="Neue Aufgabe" placeholder="Neue Aufgabe…" required>
+	  <button type="submit">Hinzufügen</button>
+	</form>
+	<ul id="todo-list"></ul>
+  </main>
+
+  <script>
+	const form = document.querySelector('#todo-form');
+	const input = document.querySelector('#todo-input');
+	const list = document.querySelector('#todo-list');
+	let todos = JSON.parse(localStorage.getItem('todos') || 'null') || [
+	  { text: 'Dauerlauf-Umbau: JokiAutomation startet eine Primary-Instanz und hält sie für weitere Kommandos aktiv. Zusätzliche Aufrufe werden als Forwarder über die Named Pipe JokiAutomation.CommandPipe weitergeleitet.', done: true },
+	  { text: 'Primary-Prozess: PID 26068 lief erfolgreich als dauerhafte Instanz. Er stellte die Pipe bereit, initialisierte Hardwarekomponenten und wartete auf weitere Befehle.', done: true },
+	  { text: 'Hardwarestart: Der Primary-Prozess meldete ATEM Mini Pro erfolgreich verbunden (192.168.178.48) und PTZ-Kamera erfolgreich initialisiert.', done: true },
+	  { text: 'Forwarderablauf: Jeder neue CLI-Prozess erhielt zuerst MUTEX_ACQUIRED=False, wählte den Forwarder-Modus und verband sich über PIPE_CONNECT_ATTEMPT mit der Primary-Instanz.', done: true },
+	  { text: 'Request KG: Pipe Request mit zufälliger RequestId wurde gesendet. Der Forwarder erhielt PIPE_ACK_RECEIVED mit Accepted=True, Completed=True, State=Completed und ExitCode=0.', done: true },
+	  { text: 'Request KP: Der Forwarder erhielt ebenfalls Accepted=True, Completed=True, State=Completed und ExitCode=0 innerhalb weniger Sekunden.', done: true },
+	  { text: 'Request KT: Der Forwarder erhielt Accepted=True, Completed=True, State=Completed und ExitCode=0. Die Pipe bestätigte damit den Abschluss der PositionControl-Anweisung.', done: true },
+	  { text: 'Hardwaretest bis zur Änderung: RunAsync wartete in erster Linie auf [POSITIONCONTROL_COMPLETED], „Sequenz abgeschlossen“ oder das Ende des gestarteten Prozesses.', done: true },
+	  { text: 'Fehlertreffer: Beim KT-Aufruf erschienen keine dieser Marker in der stdout-Ausgabe des kurzen Forwarderprozesses, obwohl der Primary-Prozess das Kommando über die Pipe bestätigt hatte.', done: true },
+	  { text: 'Falschmeldung: Der Test meldete „did not complete its hardware command“, obwohl Lifecycle und Pipe-ACK einen erfolgreichen Abschluss mit ExitCode 0 belegten.', done: true },
+	  { text: 'Audioauswertung: Frühere separater Befund: Für einen Lauf um 17:34:55 lagen keine AudioControl-Operationen im Testfenster vor. Dieser Befund ist nicht auf den späteren Dauerlauf um 18:00 zu übertragen.', done: true },
+	  { text: 'Wichtiges Trennungsprinzip: „Kommando abgeschlossen“ und PRIMARY_INSTANCE_COMMAND_COMPLETED stammen aus dem Primary-Prozess und dürfen nicht als stdout des gestarteten Forwarders erwartet werden.', done: true },
+	  { text: 'Auswirkung: Die Produktions-Hardwaresequenz muss nicht komplett neu aufgebaut werden. Die nachgewiesene Anpassung betrifft die Hardwaretest-Auswertung.', done: true },
+	  { text: 'Erforderlicher Umbau: RunAsync muss PIPE_ACK_RECEIVED mit Accepted=True und Completed=True als eindeutigen Erfolg erkennen.', done: false },
+	  { text: 'Erforderlicher Umbau: HardwareAssertions müssen Lifecycle- und Pipe-Zustände des Dauerlaufmodells statt des alten Einzelprozessmodells auswerten.', done: false },
+	  { text: 'Erforderlicher Umbau: Zusätzlich müssen PositionControl-Lifecycle-Marker aus dem Primary-Log korrekt zeitlich und prozessbezogen ausgewertet werden.', done: false },
+	  { text: 'Aufwandseinschätzung: Gezielt auf den Test-Harness und Assertions begrenzt, keine vollständige Neuentwicklung nötig.', done: false }
+	];
+
+	function save() {
+	  localStorage.setItem('todos', JSON.stringify(todos));
+	}
+
+	function render() {
+	  list.replaceChildren();
+	  todos.forEach((todo, index) => {
+		const li = document.createElement('li');
+		li.className = todo.done ? 'done' : '';
+
+		const checkbox = document.createElement('input');
+		checkbox.type = 'checkbox';
+		checkbox.checked = todo.done;
+		checkbox.addEventListener('change', () => {
+		  todos[index].done = checkbox.checked;
+		  save();
+		  render();
+		});
+
+		const text = document.createElement('span');
+		text.textContent = todo.text;
+
+		const remove = document.createElement('button');
+		remove.textContent = 'Löschen';
+		remove.addEventListener('click', () => {
+		  todos.splice(index, 1);
+		  save();
+		  render();
+		});
+
+		li.append(checkbox, text, remove);
+		list.append(li);
+	  });
+	}
+
+	form.addEventListener('submit', event => {
+	  event.preventDefault();
+	  const text = input.value.trim();
+	  if (!text) return;
+	  todos.push({ text, done: false });
+	  input.value = '';
+	  save();
+	  render();
+	});
+
+	render();
+  </script>
+</body>
+</html>

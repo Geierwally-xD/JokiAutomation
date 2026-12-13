@@ -1,0 +1,22 @@
+﻿VSTest version 18.7.0 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll
+NUnit Adapter 4.5.0.0: Test execution started
+Running selected tests in I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll
+   NUnit3TestExecutor discovered 1 of 1 NUnit test cases using Current Discovery mode, Non-Explicit run
+TEST_INFO TOLERATED_CONNECT_TIMEOUTS Count=41
+
+NUnit Adapter 4.5.0.0: Test execution complete
+  Passed PipeServer_MultipleConcurrentForwarders_AllReceiveResponses [2 m 3 s]
+  Standard Output Messages:
+ TEST_INFO TOLERATED_CONNECT_TIMEOUTS Count=41
+
+
+
+Test Run Successful.
+Total tests: 1
+     Passed: 1
+ Total time: 2,1243 Minutes
+Results File: I:\MyGitRepos\JoKiAutomation\JokiAutomation\TestResults500\t500_result.trx

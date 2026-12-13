@@ -396,8 +396,6 @@ namespace JokiAutomation
                     ? "JokiAutomation\nInitialisierung: Raspberry Pi Zeit erfolgreich synchronisiert."
                     : "JokiAutomation\nInitialisierung: Raspberry Pi Zeit konnte nicht synchronisiert werden.");
 
-                await DisableCanonAutotrackAsync();
-
                 _startupInitCompleted = true;
                 _logDat?.sendInfoMessage("JokiAutomation\nStartupInit abgeschlossen.");
             }
@@ -429,6 +427,7 @@ namespace JokiAutomation
                     _logDat?.sendInfoMessage(
                         $"JokiAutomation\nRemote Control läuft bereits. PID={running.Id}");
 
+                    await DisableCanonAutotrackAsync();
                     return true;
                 }
 
@@ -493,6 +492,7 @@ namespace JokiAutomation
                             _logDat?.sendInfoMessage(
                                 "JokiAutomation\nREMOTE_CONTROL_START_SUCCESS");
 
+                            await DisableCanonAutotrackAsync();
                             return true;
                         }
                     }
@@ -523,7 +523,7 @@ namespace JokiAutomation
                 Process process = Process.GetProcessesByName(processName).FirstOrDefault();
                 if (process == null)
                 {
-                    _logDat?.sendInfoMessage("JokiAutomation\nInitialisierung: Canon Remote läuft nicht, Shift+Alt+N übersprungen.");
+                    _logDat?.sendInfoMessage("JokiAutomation\nInitialisierung: Canon Remote läuft nicht, Strg+Shift+N übersprungen.");
                     return;
                 }
 
@@ -536,7 +536,7 @@ namespace JokiAutomation
 
                 if (process.MainWindowHandle == IntPtr.Zero)
                 {
-                    _logDat?.sendInfoMessage("JokiAutomation\nInitialisierung: Canon Remote Fenster nicht gefunden, Shift+Alt+N übersprungen.");
+                    _logDat?.sendInfoMessage("JokiAutomation\nInitialisierung: Canon Remote Fenster nicht gefunden, Strg+Shift+N übersprungen.");
                     return;
                 }
 
@@ -544,12 +544,12 @@ namespace JokiAutomation
                 SetForegroundWindow(process.MainWindowHandle);
                 await Task.Delay(300);
 
-                SendKeys.SendWait("+%n");
-                _logDat?.sendInfoMessage("JokiAutomation\nInitialisierung: Canon Autotrack mit Shift+Alt+N ausgeschaltet.");
+                SendKeys.SendWait("^+n");
+                _logDat?.sendInfoMessage("JokiAutomation\nInitialisierung: Canon Autotrack mit Strg+Shift+N ausgeschaltet.");
             }
             catch (Exception ex)
             {
-                _logDat?.sendInfoMessage($"JokiAutomation\nInitialisierung: Fehler beim Senden von Shift+Alt+N: {ex.Message}");
+                _logDat?.sendInfoMessage($"JokiAutomation\nInitialisierung: Fehler beim Senden von Strg+Shift+N: {ex.Message}");
             }
         }
 

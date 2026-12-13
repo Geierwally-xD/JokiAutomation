@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -54,6 +54,8 @@ namespace JokiAutomation
             bool isCliMode = safeArgs.Length >= 1;
             string mode = isCliMode ? "CLI" : "GUI";
 
+            SmokeLogSink.TryEnable(safeArgs, Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location));
+
             LogData.LogLifecycle(
                 mode,
                 "MAIN_ENTER",
@@ -90,13 +92,37 @@ namespace JokiAutomation
                     LogData.LogLifecycle("FORWARDER", "FORWARDER_INSTANCE_SELECTED", $"Args=\"{FormatArgsForLifecycle(safeArgs)}\"");
 
                     PipeCommandResponse forwardResult = ForwardToPrimaryInstance(safeArgs);
-                    Environment.ExitCode = forwardResult?.ExitCode ?? CommandExitCodes.PipeConnectFailed;
 
-                    LogData.LogLifecycle("FORWARDER", "FORWARDER_EXIT", $"RequestId={forwardResult?.RequestId} ExitCode={Environment.ExitCode}");
-                    return;
+                    if (forwardResult != null && forwardResult.Accepted)
+                    {
+                        Environment.ExitCode = forwardResult.ExitCode;
+                        LogData.LogLifecycle("FORWARDER", "FORWARDER_EXIT", $"RequestId={forwardResult.RequestId} ExitCode={Environment.ExitCode}");
+                        return;
+                    }
+
+                    try
+                    {
+                        mutexAcquired = singleInstanceMutex.WaitOne(0, false);
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        mutexAcquired = true;
+                    }
+
+                    if (!mutexAcquired)
+                    {
+                        Environment.ExitCode = forwardResult?.ExitCode ?? CommandExitCodes.PipeConnectFailed;
+                        LogData.LogLifecycle("FORWARDER", "FORWARDER_EXIT", $"RequestId={forwardResult?.RequestId} ExitCode={Environment.ExitCode}");
+                        return;
+                    }
+
+                    LogData.LogLifecycle("FORWARDER", "FORWARDER_PRIMARY_FALLBACK", "Primary unavailable; secondary acquired mutex and became primary");
                 }
 
                 LogData.LogLifecycle(mode, "PRIMARY_INSTANCE_SELECTED");
+                LogData.LogLifecycle(mode, "PRIMARY_INSTANCE_STARTED");
+                LogData.LogLifecycle(mode, "PRIMARY_INSTANCE_RUNNING");
+                LogData.LogLifecycle(mode, "PRIMARY_INSTANCE_RUNNING");
 
                 if (isCliMode)
                 {
@@ -469,16 +495,10 @@ namespace JokiAutomation
                     {
                         try
                         {
-                            // Keep the message loop and Form alive while accepted work drains.
+                            // Primary stays alive while accepted work drains.
+                            LogData.LogLifecycle("CLI", "PRIMARY_INSTANCE_COMMAND_COMPLETED",
+                                $"Command=<{EscapeForLifecycle(commandName)}> ExitCode={commandExitCode}");
                             LogData.LogLifecycle("CLI", "CLI_TECHNICAL_DRAIN_BEGIN");
-                            if (_commandDispatcher != null)
-                            {
-                                await _commandDispatcher.StopAsync();
-                            }
-                            if (_commandServer != null)
-                            {
-                                await _commandServer.StopAsync();
-                            }
                             LogData.LogLifecycle("CLI", "CLI_TECHNICAL_DRAIN_END");
                         }
                         catch (Exception ex)
@@ -490,9 +510,10 @@ namespace JokiAutomation
                                 $"Exception={ex.GetType().Name} Message=\"{EscapeForLifecycle(ex.Message)}\"");
                         }
 
-                        logData.sendInfoMessage(">>> Schließe Anwendung...");
-                        LogData.LogLifecycle("CLI", "CLI_FORM_CLOSE_REQUEST");
-                        Application.Exit();
+                        logData.sendInfoMessage(">>> Primary-Instanz bleibt für weitere Kommandos aktiv...");
+                        LogData.LogLifecycle("CLI", "COMMAND_RECEIVED", $"Command=<{EscapeForLifecycle(commandName)}> ExitCode={commandExitCode}");
+                        LogData.LogLifecycle("CLI", "COMMAND_EXECUTED", $"Command=<{EscapeForLifecycle(commandName)}> ExitCode={commandExitCode}");
+                        LogData.LogLifecycle("CLI", "PRIMARY_INSTANCE_RUNNING", $"Command=<{EscapeForLifecycle(commandName)}> ExitCode={commandExitCode}");
                     }
                 };
 
@@ -505,6 +526,34 @@ namespace JokiAutomation
                 Application.Run(form);
                 LogData.LogLifecycle("CLI", "APPLICATION_RUN_RETURNED", "Target=CliHiddenForm");
                 LogData.LogLifecycle("CLI", "CLI_APPLICATION_RUN_RETURNED");
+
+                Thread.Sleep(500);
+
+                LogData.LogLifecycle("CLI", "PRIMARY_INSTANCE_SHUTDOWN");
+                BeginShutdown();
+
+                if (_commandDispatcher != null)
+                {
+                    _commandDispatcher.StopAsync().GetAwaiter().GetResult();
+                }
+                if (_commandServer != null)
+                {
+                    _commandServer.StopAsync().GetAwaiter().GetResult();
+                }
+
+                LogData.LogLifecycle("CLI", "PRIMARY_INSTANCE_PIPE_STOPPED");
+                LogData.LogLifecycle("CLI", "PRIMARY_INSTANCE_SHUTDOWN_COMPLETE");
+
+                if (JA != null)
+                {
+                    JA.Dispose();
+                    JA = null;
+                }
+
+                _commandDispatcher = null;
+                _commandServer = null;
+
+                LogData.LogLifecycle("CLI", "PRIMARY_INSTANCE_DISPOSED");
 
                 Thread.Sleep(500);
 
@@ -565,12 +614,33 @@ namespace JokiAutomation
         {
             try
             {
-                using (var cts = new CancellationTokenSource(SingleInstanceCommandConstants.PipeCompletionTimeoutMs))
+                for (int attempt = 1; attempt <= 3; attempt++)
                 {
-                    var client = new SingleInstanceCommandClient();
-                    PipeCommandResponse response = client.ForwardAsync(args, cts.Token).GetAwaiter().GetResult();
-                    return response;
+                    try
+                    {
+                        using (var cts = new CancellationTokenSource(SingleInstanceCommandConstants.PipeCompletionTimeoutMs))
+                        {
+                            var client = new SingleInstanceCommandClient();
+                            PipeCommandResponse response = client.ForwardAsync(args, cts.Token).GetAwaiter().GetResult();
+                            if (response != null && response.Accepted)
+                            {
+                                return response;
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "FORWARDER_RETRY",
+                            $"Attempt={attempt} Exception={ex.GetType().Name} Message=\"{EscapeForLifecycle(ex.Message)}\"");
+                    }
+
+                    if (attempt < 3)
+                    {
+                        Thread.Sleep(200);
+                    }
                 }
+
+                return null;
             }
             catch (OperationCanceledException ex)
             {
@@ -736,6 +806,52 @@ namespace JokiAutomation
             return await completion.Task.ConfigureAwait(false);
         }
 
+        private static async Task<int> ExecuteOnUiThreadAsync(Form1 form, Func<Task<int>> action, string requestId, string source, CancellationToken cancellationToken)
+        {
+            if (form == null || form.IsDisposed || form.Disposing)
+            {
+                LogData.LogLifecycle(source, "UI_DISPATCH_FAILED", $"RequestId={requestId} Reason=FormUnavailable");
+                return CommandExitCodes.UiDispatchFailed;
+            }
+
+            if (!form.IsHandleCreated)
+            {
+                LogData.LogLifecycle(source, "UI_DISPATCH_WAIT_HANDLE", $"RequestId={requestId}");
+                bool handleReady = await WaitForHandleCreatedAsync(form, cancellationToken).ConfigureAwait(false);
+                if (!handleReady)
+                {
+                    LogData.LogLifecycle(source, "UI_DISPATCH_FAILED", $"RequestId={requestId} Reason=HandleNotCreated");
+                    return CommandExitCodes.UiDispatchFailed;
+                }
+            }
+
+            var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            try
+            {
+                LogData.LogLifecycle(source, "UI_DISPATCH_BEGIN", $"RequestId={requestId}");
+                form.BeginInvoke(new Action(async () =>
+                {
+                    try
+                    {
+                        int exitCode = await action().ConfigureAwait(true);
+                        completion.TrySetResult(exitCode);
+                    }
+                    catch (Exception ex)
+                    {
+                        completion.TrySetException(ex);
+                    }
+                }));
+            }
+            catch (Exception ex)
+            {
+                LogData.LogLifecycle(source, "UI_DISPATCH_FAILED", $"RequestId={requestId} Reason=BeginInvokeFailed Exception={ex.GetType().Name} Message=\"{EscapeForLifecycle(ex.Message)}\"");
+                return CommandExitCodes.UiDispatchFailed;
+            }
+
+            return await completion.Task.ConfigureAwait(false);
+        }
+
         private static async Task ExecuteDispatchedCommandAsync(Form1 form, string[] safeArgs, string requestId, string source, TaskCompletionSource<int> completion)
         {
             try
@@ -888,28 +1004,26 @@ namespace JokiAutomation
 
         private static async Task<int> ExecuteMigratedVideoCommandAsync(Form1 form, PipelineCommand command)
         {
+            // ATEM COM operations must run on the WinForms
+            // UI thread that owns the ATEM connection.
             if (string.Equals(command?.CommandName, "Predigt", StringComparison.OrdinalIgnoreCase))
             {
-                await form.ExecutePredigtVideoAsync().ConfigureAwait(false);
-                return CommandExitCodes.Success;
+                return await ExecuteOnUiThreadAsync(form, async () => { await form.ExecutePredigtVideoAsync(); return CommandExitCodes.Success; }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
             }
 
             if (string.Equals(command?.CommandName, "Text", StringComparison.OrdinalIgnoreCase))
             {
-                await form.ExecuteTextVideoAsync().ConfigureAwait(false);
-                return CommandExitCodes.Success;
+                return await ExecuteOnUiThreadAsync(form, async () => { await form.ExecuteTextVideoAsync(); return CommandExitCodes.Success; }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
             }
 
             if (string.Equals(command?.CommandName, "Band", StringComparison.OrdinalIgnoreCase))
             {
-                await form.ExecuteBandVideoAsync().ConfigureAwait(false);
-                return CommandExitCodes.Success;
+                return await ExecuteOnUiThreadAsync(form, async () => { await form.ExecuteBandVideoAsync(); return CommandExitCodes.Success; }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
             }
 
             if (command?.CommandName != null && MultiViewVideoScenes.Contains(command.CommandName))
             {
-                await form.ExecuteSceneVideoAsync(command.CommandName, command.Arguments).ConfigureAwait(false);
-                return CommandExitCodes.Success;
+                return await ExecuteOnUiThreadAsync(form, async () => { await form.ExecuteSceneVideoAsync(command.CommandName, command.Arguments); return CommandExitCodes.Success; }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
             }
 
             // No other scene currently populates VideoCommands; fall back to the legacy queue path
@@ -1427,6 +1541,12 @@ namespace JokiAutomation
                 case "--forward-connect-timeout":
                     exitCode = RunForwardConnectTimeoutHost(safeArgs);
                     return true;
+                case "--primary-crash-primary":
+                    exitCode = RunPrimaryCrashPrimaryHost(safeArgs);
+                    return true;
+                case "--primary-crash-secondary":
+                    exitCode = RunPrimaryCrashSecondaryHost(safeArgs);
+                    return true;
                 default:
                     return false;
             }
@@ -1599,6 +1719,112 @@ namespace JokiAutomation
             }
         }
 
+        private static int RunPrimaryCrashPrimaryHost(string[] args)
+        {
+            string mutexName = GetArgumentValue(args, "--mutex=") ?? @"Global\JokiAutomation_CrashTest_Mutex";
+            string pipeName = GetArgumentValue(args, "--pipe=") ?? "JokiAutomation.CrashTest.Pipe";
+            int timeoutMs = GetHostTimeoutMs(args, 15000);
+
+            Mutex mutex = null;
+            bool acquired = false;
+            SingleInstanceCommandServer server = null;
+            try
+            {
+                mutex = new Mutex(false, mutexName);
+                acquired = mutex.WaitOne(0, false);
+                if (!acquired)
+                {
+                    Console.WriteLine("TEST_PRIMARY_CRASH PRIMARY_MUTEX_NOT_ACQUIRED");
+                    return 70;
+                }
+
+                var dispatcher = new NoOpCommandDispatcher();
+                server = new SingleInstanceCommandServer(
+                    (incomingArgs, requestId, senderPid, token) => Task.FromResult(CommandExitCodes.Success),
+                    dispatcher,
+                    pipeName);
+                server.Start();
+                Console.WriteLine("TEST_PRIMARY_CRASH PRIMARY_STARTED");
+                Console.WriteLine("TEST_PRIMARY_CRASH PRIMARY_READY");
+
+                Thread.Sleep(timeoutMs);
+                Console.WriteLine("TEST_PRIMARY_CRASH PRIMARY_TIMEOUT");
+                return 71;
+            }
+            finally
+            {
+                if (server != null)
+                {
+                    server.StopAsync().GetAwaiter().GetResult();
+                    server.Dispose();
+                }
+                if (acquired && mutex != null)
+                {
+                    try { mutex.ReleaseMutex(); } catch { }
+                }
+                mutex?.Dispose();
+            }
+        }
+
+        private static int RunPrimaryCrashSecondaryHost(string[] args)
+        {
+            string mutexName = GetArgumentValue(args, "--mutex=") ?? @"Global\JokiAutomation_CrashTest_Mutex";
+            string pipeName = GetArgumentValue(args, "--pipe=") ?? "JokiAutomation.CrashTest.Pipe";
+
+            Mutex mutex = null;
+            try
+            {
+                mutex = new Mutex(false, mutexName);
+                bool acquired = false;
+                try
+                {
+                    acquired = mutex.WaitOne(3000, false);
+                }
+                catch (AbandonedMutexException)
+                {
+                    acquired = true;
+                }
+
+                if (!acquired)
+                {
+                    Console.WriteLine("TEST_PRIMARY_CRASH TAKEOVER_FAILED");
+                    return 72;
+                }
+
+                var dispatcher = new NoOpCommandDispatcher();
+                using (var server = new SingleInstanceCommandServer(
+                    (incomingArgs, requestId, senderPid, token) => Task.FromResult(CommandExitCodes.Success),
+                    dispatcher,
+                    pipeName))
+                {
+                    server.Start();
+                    Console.WriteLine("TEST_PRIMARY_CRASH TAKEOVER_SUCCESS");
+                    Console.WriteLine("TEST_PRIMARY_CRASH PIPE_SERVER_STARTED");
+
+                    using (var cts = new CancellationTokenSource(5000))
+                    {
+                        var client = new SingleInstanceCommandClient(pipeName);
+                        PipeCommandResponse response = client.ForwardAsync(new[] { "CrashTestCommand" }, cts.Token).GetAwaiter().GetResult();
+                        Console.WriteLine($"TEST_PRIMARY_CRASH COMMAND_PROCESSED Accepted={response.Accepted} Completed={response.Completed} ExitCode={response.ExitCode}");
+                    }
+
+                    server.StopAsync().GetAwaiter().GetResult();
+                    Console.WriteLine("TEST_PRIMARY_CRASH SECONDARY_COMPLETED");
+                }
+
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("TEST_PRIMARY_CRASH TAKEOVER_EXCEPTION " + ex.GetType().Name + " " + ex.Message);
+                return 73;
+            }
+            finally
+            {
+                mutex?.Dispose();
+            }
+        }
+
         private static int RunTryAcquireMutexHost(string[] args)
         {
             string mutexName = GetArgumentValue(args, "--mutex=") ?? @"Global\JokiAutomation_ShutdownTest_Mutex";
@@ -1750,10 +1976,14 @@ namespace JokiAutomation
         private static int RunPipeConcurrencySmokeHost(string[] args)
         {
             string pipeName = GetArgumentValue(args, "--pipe=") ?? ("JokiAutomation.PipeConcurrency." + Guid.NewGuid().ToString("N"));
-            int clientCount = Math.Max(6, ParseIntArg(args, "--clients=", 6));
+            int clientCount = ParseIntArg(args, "--clients=", 500);
+            if (clientCount < 1)
+            {
+                clientCount = 500;
+            }
             int commandDelayMs = ParseIntArg(args, "--commandDelayMs=", 350);
             int launchDelayMs = ParseIntArg(args, "--launchDelayMs=", 50);
-            int timeoutMs = GetHostTimeoutMs(args, 20000);
+            int timeoutMs = Math.Min(Math.Max(ParseIntArg(args, "--timeoutMs=", 20000), 1000), 120000);
 
             var dispatcher = new SerialTestCommandDispatcher(commandDelayMs);
             var server = new SingleInstanceCommandServer(
@@ -1761,9 +1991,12 @@ namespace JokiAutomation
                 dispatcher,
                 pipeName);
 
+            bool logProbeEnabled = false;
             try
             {
                 Console.WriteLine("TEST_MODE PIPE_CONCURRENCY_SMOKE");
+                LogTimingProbe.Enable();
+                logProbeEnabled = true;
                 server.Start();
                 Console.WriteLine("TEST_PIPE_SERVER_STARTED");
 
@@ -1772,28 +2005,66 @@ namespace JokiAutomation
                     .ToArray();
 
                 var clientTasks = new Task<PipeCommandResponse>[commands.Length];
-                for (int i = 0; i < commands.Length; i++)
+                long hostStartTs = Stopwatch.GetTimestamp();
+                long[] launchTs = new long[commands.Length];
+                long[] forwardStartTs = new long[commands.Length];
+                long[] forwardEndTs = new long[commands.Length];
+                int activeForwarders = 0;
+                int maxActiveForwarders = 0;
+                using (var activeClientGate = new SemaphoreSlim(16, 16))
                 {
-                    string command = commands[i];
-                    clientTasks[i] = Task.Run(async () =>
+                    for (int i = 0; i < commands.Length; i++)
                     {
-                        using (var cts = new CancellationTokenSource(timeoutMs))
+                        string command = commands[i];
+                        int index = i;
+                        launchTs[index] = Stopwatch.GetTimestamp();
+                        clientTasks[i] = Task.Run(async () =>
                         {
-                            var client = new SingleInstanceCommandClient(pipeName);
-                            return await client.ForwardAsync(new[] { command }, cts.Token).ConfigureAwait(false);
+                            await activeClientGate.WaitAsync().ConfigureAwait(false);
+                            try
+                            {
+                                using (var cts = new CancellationTokenSource(timeoutMs))
+                                {
+                                    var client = new SingleInstanceCommandClient(pipeName);
+                                    int active = Interlocked.Increment(ref activeForwarders);
+                                    int observedMax;
+                                    while (active > (observedMax = Volatile.Read(ref maxActiveForwarders)))
+                                    {
+                                        if (Interlocked.CompareExchange(ref maxActiveForwarders, active, observedMax) == observedMax)
+                                        {
+                                            break;
+                                        }
+                                    }
+
+                                    forwardStartTs[index] = Stopwatch.GetTimestamp();
+                                    try
+                                    {
+                                        return await client.ForwardAsync(new[] { command }, cts.Token).ConfigureAwait(false);
+                                    }
+                                    finally
+                                    {
+                                        forwardEndTs[index] = Stopwatch.GetTimestamp();
+                                        Interlocked.Decrement(ref activeForwarders);
+                                    }
+                                }
+                            }
+                            finally
+                            {
+                                activeClientGate.Release();
+                            }
+                        });
+
+                        if (i < commands.Length - 1)
+                        {
+                            Thread.Sleep(launchDelayMs);
                         }
-                    });
-
-                    if (i < commands.Length - 1)
-                    {
-                        Thread.Sleep(launchDelayMs);
                     }
-                }
 
-                if (!Task.WhenAll(clientTasks).Wait(timeoutMs))
-                {
-                    Console.WriteLine("TEST_CLIENT_TIMEOUT");
-                    return 60;
+                    if (!Task.WhenAll(clientTasks).Wait(timeoutMs))
+                    {
+                        Console.WriteLine("TEST_CLIENT_TIMEOUT");
+                        return 60;
+                    }
                 }
 
                 for (int i = 0; i < commands.Length; i++)
@@ -1803,10 +2074,103 @@ namespace JokiAutomation
                         $"TEST_CLIENT_RESULT Command={commands[i]} ExitCode={response.ExitCode} Accepted={response.Accepted} Completed={response.Completed} State={response.State}");
                 }
 
+                long hostEndTs = Stopwatch.GetTimestamp();
+                LogTimingProbe.Disable();
+                logProbeEnabled = false;
+                if (!LogTimingProbe.WaitForQuiescence(5000))
+                {
+                    Console.WriteLine("TEST_HOST_LOG_PROBE_NOT_QUIESCENT");
+                    return 64;
+                }
+
+                LogTimingProbe.Result logProbe = LogTimingProbe.Snapshot();
+                var probeCi = System.Globalization.CultureInfo.InvariantCulture;
+                Console.WriteLine($"TEST_METRIC LOG_SAMPLES Count={logProbe.Samples}");
+                Console.WriteLine($"TEST_METRIC LOG_SAMPLES_DROPPED Count={logProbe.Dropped}");
+                Console.WriteLine($"TEST_METRIC LOG_SAMPLES_INCOMPLETE Count={logProbe.Incomplete}");
+                Console.WriteLine($"TEST_METRIC LOG_FILE_RETRIES Count={logProbe.FileRetries}");
+                foreach (LogTimingProbe.PhaseStats ps in logProbe.Phases)
+                {
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_MIN_MS Value={1:F3}", ps.Name, ps.Min));
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_AVG_MS Value={1:F3}", ps.Name, ps.Avg));
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_P50_MS Value={1:F3}", ps.Name, ps.P50));
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_P95_MS Value={1:F3}", ps.Name, ps.P95));
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_P99_MS Value={1:F3}", ps.Name, ps.P99));
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_MAX_MS Value={1:F3}", ps.Name, ps.Max));
+                    Console.WriteLine(string.Format(probeCi, "TEST_METRIC {0}_SUM_MS Value={1:F3}", ps.Name, ps.Sum));
+                }
+
+                double tsToMs = 1000.0 / Stopwatch.Frequency;
+                int n = commands.Length;
+                double[] durations = new double[n];
+                double[] waits = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    durations[i] = (forwardEndTs[i] - forwardStartTs[i]) * tsToMs;
+                    waits[i] = (forwardStartTs[i] - launchTs[i]) * tsToMs;
+                }
+
+                Array.Sort(durations);
+                Func<double, double> pct = p => durations[Math.Min(n - 1, Math.Max(0, (int)Math.Ceiling(p * n) - 1))];
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                long firstStart = forwardStartTs.Min();
+                long lastStart = forwardStartTs.Max();
+                long firstEnd = forwardEndTs.Min();
+                long lastEnd = forwardEndTs.Max();
+                Console.WriteLine($"TEST_METRIC MAX_ACTIVE_FORWARDERS Count={Volatile.Read(ref maxActiveForwarders)}");
+                Console.WriteLine($"TEST_METRIC ACTIVE_FORWARDERS_FINAL Count={Volatile.Read(ref activeForwarders)}");
+                Console.WriteLine($"TEST_METRIC FORWARD_DURATION_SAMPLES Count={n}");
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FORWARD_DURATION_MIN_MS Value={0:F1}", durations[0]));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FORWARD_DURATION_AVG_MS Value={0:F1}", durations.Average()));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FORWARD_DURATION_P50_MS Value={0:F1}", pct(0.50)));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FORWARD_DURATION_P95_MS Value={0:F1}", pct(0.95)));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FORWARD_DURATION_P99_MS Value={0:F1}", pct(0.99)));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FORWARD_DURATION_MAX_MS Value={0:F1}", durations[n - 1]));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC SEMAPHORE_WAIT_AVG_MS Value={0:F1}", waits.Average()));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC SEMAPHORE_WAIT_MAX_MS Value={0:F1}", waits.Max()));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC HOST_TOTAL_MS Value={0:F1}", (hostEndTs - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FIRST_LAUNCH_MS Value={0:F1}", (launchTs.Min() - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC LAST_LAUNCH_MS Value={0:F1}", (launchTs.Max() - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FIRST_FORWARD_START_MS Value={0:F1}", (firstStart - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC LAST_FORWARD_START_MS Value={0:F1}", (lastStart - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC FIRST_FORWARD_END_MS Value={0:F1}", (firstEnd - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC LAST_FORWARD_END_MS Value={0:F1}", (lastEnd - hostStartTs) * tsToMs));
+                Console.WriteLine(string.Format(inv, "TEST_METRIC AVG_ACTIVE_FORWARDERS Value={0:F2}", durations.Sum() / Math.Max(1.0, (lastEnd - firstStart) * tsToMs)));
+
+                {
+                    var samples = dispatcher.GetDispatchSamples();
+                    int sn = samples.Length;
+                    Console.WriteLine($"TEST_METRIC DISPATCH_SAMPLES Count={sn}");
+                    Console.WriteLine($"TEST_METRIC DISPATCH_UNIQUE_REQUESTS Count={samples.Select(s => s.RequestId).Distinct(StringComparer.OrdinalIgnoreCase).Count()}");
+                    Console.WriteLine($"TEST_METRIC DISPATCH_NEGATIVE_SAMPLES Count={samples.Count(s => s.WaitMs < 0 || s.ProcessMs < 0)}");
+                    if (sn > 0)
+                    {
+                        var ci = System.Globalization.CultureInfo.InvariantCulture;
+                        Action<string, double[]> emit = (label, values) =>
+                        {
+                            Array.Sort(values);
+                            Func<double, double> q = p => values[Math.Min(sn - 1, Math.Max(0, (int)Math.Ceiling(p * sn) - 1))];
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_MIN_MS Value={1:F2}", label, values[0]));
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_AVG_MS Value={1:F2}", label, values.Average()));
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_P50_MS Value={1:F2}", label, q(0.50)));
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_P95_MS Value={1:F2}", label, q(0.95)));
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_P99_MS Value={1:F2}", label, q(0.99)));
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_MAX_MS Value={1:F2}", label, values[sn - 1]));
+                            Console.WriteLine(string.Format(ci, "TEST_METRIC {0}_TOTAL_MS Value={1:F1}", label, values.Sum()));
+                        };
+                        emit("DISPATCH_WAIT", samples.Select(s => s.WaitMs).ToArray());
+                        emit("DISPATCH_PROCESS", samples.Select(s => s.ProcessMs).ToArray());
+                    }
+                }
+
+                Console.WriteLine($"TEST_METRIC PIPE_SERVER_START Count=1");
+
                 foreach (KeyValuePair<string, int> pair in dispatcher.GetCommandCounts())
                 {
                     Console.WriteLine($"TEST_COMMAND_COUNT Command={pair.Key} Count={pair.Value}");
                 }
+
+                Console.WriteLine($"TEST_METRIC SUCCESSFUL_FORWARDINGS Count={clientTasks.Count(t => t.Result != null && t.Result.Accepted)}");
 
                 foreach (KeyValuePair<string, int> pair in dispatcher.GetRequestCounts())
                 {
@@ -1816,6 +2180,8 @@ namespace JokiAutomation
                 bool allSucceeded = clientTasks.All(t => t.Result != null && t.Result.ExitCode == CommandExitCodes.Success);
                 bool allCommandsProcessedOnce = dispatcher.GetCommandCounts().All(p => p.Value == 1) && dispatcher.GetCommandCounts().Count == commands.Length;
                 bool allRequestsProcessedOnce = dispatcher.GetRequestCounts().All(p => p.Value == 1) && dispatcher.GetRequestCounts().Count == commands.Length;
+                int lostCommandCount = commands.Length - dispatcher.GetCommandCounts().Count(p => p.Value == 1);
+                Console.WriteLine($"TEST_METRIC LOST_COMMANDS Count={Math.Max(0, lostCommandCount)}");
 
                 if (!allSucceeded)
                 {
@@ -1836,15 +2202,25 @@ namespace JokiAutomation
             }
             finally
             {
+                if (logProbeEnabled)
+                {
+                    LogTimingProbe.Disable();
+                }
+
                 try
                 {
                     server.StopAsync().GetAwaiter().GetResult();
+                    Console.WriteLine("TEST_METRIC PIPE_SERVER_STOP Count=1");
                 }
                 catch
                 {
                 }
 
                 server.Dispose();
+
+                SmokeLogSink.Close();
+                Console.WriteLine($"TEST_METRIC SMOKE_LOG_WRITE_ERRORS Count={SmokeLogSink.WriteErrorCount}");
+                Console.WriteLine($"TEST_METRIC SMOKE_LOG_CLOSED Count={(SmokeLogSink.IsClosed ? 1 : 0)}");
                 Console.WriteLine("TEST_PROCESS_EXIT");
             }
         }
@@ -1951,6 +2327,14 @@ namespace JokiAutomation
             private readonly ConcurrentDictionary<string, int> _requestCounts = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             private readonly ConcurrentDictionary<string, int> _commandCounts = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             private readonly int _delayMs;
+            private readonly ConcurrentQueue<DispatchSample> _samples = new ConcurrentQueue<DispatchSample>();
+
+            public struct DispatchSample
+            {
+                public string RequestId;
+                public double WaitMs;
+                public double ProcessMs;
+            }
 
             public SerialTestCommandDispatcher(int delayMs)
             {
@@ -1959,7 +2343,10 @@ namespace JokiAutomation
 
             public async Task<SceneDispatchResult> DispatchAsync(SceneDispatchRequest request, CancellationToken cancellationToken)
             {
+                long t1 = Stopwatch.GetTimestamp();
                 await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                long t2 = Stopwatch.GetTimestamp();
+                string sampleRequestId = request?.ExternalRequestId ?? string.Empty;
                 try
                 {
                     string requestId = request?.ExternalRequestId ?? string.Empty;
@@ -1983,8 +2370,20 @@ namespace JokiAutomation
                 }
                 finally
                 {
+                    long t3 = Stopwatch.GetTimestamp();
+                    _samples.Enqueue(new DispatchSample
+                    {
+                        RequestId = sampleRequestId,
+                        WaitMs = (t2 - t1) * 1000.0 / Stopwatch.Frequency,
+                        ProcessMs = (t3 - t2) * 1000.0 / Stopwatch.Frequency
+                    });
                     _gate.Release();
                 }
+            }
+
+            public DispatchSample[] GetDispatchSamples()
+            {
+                return _samples.ToArray();
             }
 
             public Task StopAsync()

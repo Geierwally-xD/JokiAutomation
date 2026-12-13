@@ -430,5 +430,105 @@ namespace JokiAutomation.Tests.Unit
                 await dispatcher.StopAsync().ConfigureAwait(false);
             }
         }
+
+        [Test]
+        [Timeout(30000)]
+        public async Task ShutdownDuringActiveDispatch_WaitsForCommandCompletionAndRejectsNewDispatch()
+        {
+            Guid sceneId = Guid.NewGuid();
+            Guid requestId = Guid.NewGuid();
+            var commandStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var allowCommandCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var commandCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            ScenePlan ScenePlanner(SceneDispatchRequest request, CancellationToken cancellationToken)
+            {
+                PipelineCommand MakeCommand(CommandPipeline pipeline) => new PipelineCommand
+                {
+                    RequestId = requestId,
+                    SceneId = sceneId,
+                    Pipeline = pipeline,
+                    CommandName = "Predigt",
+                    Arguments = Array.Empty<string>(),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    CancellationToken = cancellationToken,
+                    ExternalRequestId = request.ExternalRequestId,
+                    ExecutorSource = request.Source
+                };
+
+                return new ScenePlan
+                {
+                    SceneId = sceneId,
+                    SceneName = "Predigt",
+                    ExecutionMode = SceneExecutionMode.ParallelAudioVideo,
+                    LegacyCommands = Array.Empty<PipelineCommand>(),
+                    AudioCommands = new[] { MakeCommand(CommandPipeline.Audio) },
+                    VideoCommands = new[] { MakeCommand(CommandPipeline.Video) },
+                    PositionCommands = Array.Empty<PipelineCommand>(),
+                    UiCommands = Array.Empty<PipelineCommand>()
+                };
+            }
+
+            Task<int> SuccessExecutor(PipelineCommand command)
+            {
+                return Task.FromResult(CommandExitCodes.Success);
+            }
+
+            async Task<int> BlockedAudioExecutor(PipelineCommand command)
+            {
+                commandStarted.TrySetResult(true);
+                await allowCommandCompletion.Task.ConfigureAwait(false);
+                commandCompleted.TrySetResult(true);
+                return CommandExitCodes.Success;
+            }
+
+            var dispatcher = new CommandDispatcher(
+                ScenePlanner,
+                SuccessExecutor,
+                BlockedAudioExecutor,
+                SuccessExecutor,
+                SuccessExecutor,
+                SuccessExecutor);
+
+            Task<SceneDispatchResult> dispatchTask = dispatcher.DispatchAsync(
+                new SceneDispatchRequest
+                {
+                    ExternalRequestId = "shutdown-active-command",
+                    Source = "CLI",
+                    CommandName = "Predigt",
+                    Arguments = new[] { "Predigt" },
+                    WaitMode = CommandWaitMode.WaitForScene,
+                    CreatedAt = DateTimeOffset.UtcNow
+                },
+                CancellationToken.None);
+
+            await commandStarted.Task.ConfigureAwait(false);
+
+            Task stopTask = dispatcher.StopAsync();
+
+            SceneDispatchResult rejected = await dispatcher.DispatchAsync(
+                new SceneDispatchRequest
+                {
+                    ExternalRequestId = "shutdown-new-command",
+                    Source = "CLI",
+                    CommandName = "Predigt",
+                    Arguments = new[] { "Predigt" },
+                    WaitMode = CommandWaitMode.WaitForScene,
+                    CreatedAt = DateTimeOffset.UtcNow
+                },
+                CancellationToken.None).ConfigureAwait(false);
+
+            Assert.That(rejected.Accepted, Is.False);
+            Assert.That(rejected.State, Is.EqualTo(SceneExecutionState.ShuttingDown));
+
+            allowCommandCompletion.TrySetResult(true);
+            await commandCompleted.Task.ConfigureAwait(false);
+
+            SceneDispatchResult result = await dispatchTask.ConfigureAwait(false);
+            await stopTask.ConfigureAwait(false);
+
+            Assert.That(result.State, Is.EqualTo(SceneExecutionState.Completed));
+            Assert.That(result.ExitCode, Is.EqualTo(CommandExitCodes.Success));
+        }
     }
 }

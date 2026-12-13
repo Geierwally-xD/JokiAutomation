@@ -1,0 +1,157 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="2d94422c-28a0-4751-825e-793154afd0d8" name="advore0@DINM5CG41645RV 2026-12-07 08:52:26" runUser="AD001\advore0" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-07T08:52:26.2460277+01:00" queuing="2026-12-07T08:52:26.2460277+01:00" start="2026-12-07T08:52:17.5093588+01:00" finish="2026-12-07T08:52:26.2650323+01:00" />
+  <TestSettings name="default" id="c578dcac-120c-4da1-b2ff-8524ae8e0341">
+    <Deployment runDeploymentRoot="advore0_DINM5CG41645RV_2026-12-07_08_52_26" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="f6b8a2ce-caf8-4486-bf88-b3fd74908947" testId="068b471b-bd50-8b35-eec6-d45dfb4347d3" testName="PipeServer_MultipleConcurrentForwarders_AllReceiveResponses" computerName="DINM5CG41645RV" duration="00:00:08.2430000" startTime="2026-12-07T08:52:17.9567959+01:00" endTime="2026-12-07T08:52:26.2000271+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f6b8a2ce-caf8-4486-bf88-b3fd74908947">
+      <Output>
+        <StdOut>TEST_INFO FORWARD_DURATION_MIN_MS Value=37.8&#xD;
+TEST_INFO FORWARD_DURATION_AVG_MS Value=126.0&#xD;
+TEST_INFO FORWARD_DURATION_P50_MS Value=64.2&#xD;
+TEST_INFO FORWARD_DURATION_P95_MS Value=220.0&#xD;
+TEST_INFO FORWARD_DURATION_P99_MS Value=221.7&#xD;
+TEST_INFO FORWARD_DURATION_MAX_MS Value=235.3&#xD;
+TEST_INFO SEMAPHORE_WAIT_AVG_MS Value=0.1&#xD;
+TEST_INFO SEMAPHORE_WAIT_MAX_MS Value=1.9&#xD;
+TEST_INFO HOST_TOTAL_MS Value=7971.1&#xD;
+TEST_INFO FIRST_LAUNCH_MS Value=0.0&#xD;
+TEST_INFO LAST_LAUNCH_MS Value=7751.1&#xD;
+TEST_INFO FIRST_FORWARD_START_MS Value=1.9&#xD;
+TEST_INFO LAST_FORWARD_START_MS Value=7751.2&#xD;
+TEST_INFO FIRST_FORWARD_END_MS Value=39.6&#xD;
+TEST_INFO LAST_FORWARD_END_MS Value=7969.8&#xD;
+TEST_INFO AVG_ACTIVE_FORWARDERS Value=7.91&#xD;
+TEST_INFO DISPATCH_SAMPLES Count=500&#xD;
+TEST_INFO DISPATCH_WAIT_MIN_MS Value=0.00&#xD;
+TEST_INFO DISPATCH_WAIT_AVG_MS Value=108.25&#xD;
+TEST_INFO DISPATCH_WAIT_P50_MS Value=47.05&#xD;
+TEST_INFO DISPATCH_WAIT_P95_MS Value=202.65&#xD;
+TEST_INFO DISPATCH_WAIT_P99_MS Value=203.51&#xD;
+TEST_INFO DISPATCH_WAIT_MAX_MS Value=204.47&#xD;
+TEST_INFO DISPATCH_WAIT_TOTAL_MS Value=54125.3&#xD;
+TEST_INFO DISPATCH_PROCESS_MIN_MS Value=14.37&#xD;
+TEST_INFO DISPATCH_PROCESS_AVG_MS Value=15.85&#xD;
+TEST_INFO DISPATCH_PROCESS_P50_MS Value=15.51&#xD;
+TEST_INFO DISPATCH_PROCESS_P95_MS Value=16.25&#xD;
+TEST_INFO DISPATCH_PROCESS_P99_MS Value=30.82&#xD;
+TEST_INFO DISPATCH_PROCESS_MAX_MS Value=32.77&#xD;
+TEST_INFO DISPATCH_PROCESS_TOTAL_MS Value=7923.3&#xD;
+TEST_INFO MAX_ACTIVE_FORWARDERS Count=16&#xD;
+TEST_INFO ACTIVE_FORWARDERS_FINAL Count=0&#xD;
+TEST_INFO LOG_SAMPLES Count=7503&#xD;
+TEST_INFO LOG_SAMPLES_DROPPED Count=0&#xD;
+TEST_INFO LOG_FILE_RETRIES Count=0&#xD;
+TEST_INFO LOG_PREP min=0,002 avg=0,023 p50=0,016 p95=0,058 p99=0,096 max=2,741 sum=175,5&#xD;
+TEST_INFO LOG_LOCK_WAIT min=0,000 avg=0,042 p50=0,000 p95=0,192 p99=0,735 max=6,251 sum=318,0&#xD;
+TEST_INFO LOG_FILE_WRITE min=0,006 avg=0,036 p50=0,024 p95=0,084 p99=0,129 max=6,124 sum=272,1&#xD;
+TEST_INFO LOG_CONSOLE_WRITE min=0,001 avg=0,009 p50=0,006 p95=0,022 p99=0,040 max=0,245 sum=65,8&#xD;
+TEST_INFO REQUESTS_WITHOUT_RETRY Count=500&#xD;
+TEST_INFO REQUESTS_WITH_ONE_RETRY Count=0&#xD;
+TEST_INFO REQUESTS_WITH_TWO_RETRIES Count=0&#xD;
+TEST_INFO TOTAL_CONNECT_RETRIES Count=0&#xD;
+TEST_INFO MAX_CONNECT_RETRIES Count=0&#xD;
+TEST_INFO LOG_CONNECT_MS(first attempt-&gt;CONNECTED, all) n=500 min=0 avg=0.3 p50=0 p95=1 p99=2 max=15&#xD;
+TEST_INFO LOG_CONNECT_MS(no retry) n=500 min=0 avg=0.3 p50=0 p95=1 p99=2 max=15&#xD;
+TEST_INFO LOG_CONNECT_MS(with retry) n=0&#xD;
+TEST_INFO LOG_FORWARD_MS(BEGIN-&gt;SUCCESS) n=500 min=33 avg=125.6 p50=64 p95=220 p99=221 max=233&#xD;
+TEST_INFO LOG_LINES_WITHOUT_TIMESTAMP Count=0&#xD;
+TEST_INFO UNIQUE_REQUESTS Count=500&#xD;
+TEST_INFO UNIQUE_COMMANDS Count=500&#xD;
+TEST_INFO CONNECT_TIMEOUT_EVENTS Count=0&#xD;
+TEST_INFO CONNECT_TIMEOUT_AFFECTED_REQUESTS Count=0&#xD;
+TEST_INFO MAX_CONNECT_TIMEOUTS_PER_REQUEST Count=0&#xD;
+TEST_INFO SUCCESSFUL_FORWARDINGS Count=500&#xD;
+TEST_INFO LOST_COMMANDS Count=0&#xD;
+TEST_INFO HOST_PID=32932 HOST_LOG_LINES=7509</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="PipeServer_MultipleConcurrentForwarders_AllReceiveResponses" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="068b471b-bd50-8b35-eec6-d45dfb4347d3">
+      <Execution id="f6b8a2ce-caf8-4486-bf88-b3fd74908947" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.LifecycleRegressionTests" name="PipeServer_MultipleConcurrentForwarders_AllReceiveResponses" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="068b471b-bd50-8b35-eec6-d45dfb4347d3" executionId="f6b8a2ce-caf8-4486-bf88-b3fd74908947" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="1" executed="1" passed="1" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>NUnit Adapter 4.5.0.0: Test execution started&#xD;
+Running selected tests in I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll&#xD;
+   NUnit3TestExecutor discovered 1 of 1 NUnit test cases using Current Discovery mode, Non-Explicit run&#xD;
+NUnit Adapter 4.5.0.0: Test execution complete&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="DINM5CG41645RV" outcome="Warning" timestamp="2026-12-07T08:52:26.2100279+01:00">
+        <Text>TEST_INFO FORWARD_DURATION_MIN_MS Value=37.8&#xD;
+TEST_INFO FORWARD_DURATION_AVG_MS Value=126.0&#xD;
+TEST_INFO FORWARD_DURATION_P50_MS Value=64.2&#xD;
+TEST_INFO FORWARD_DURATION_P95_MS Value=220.0&#xD;
+TEST_INFO FORWARD_DURATION_P99_MS Value=221.7&#xD;
+TEST_INFO FORWARD_DURATION_MAX_MS Value=235.3&#xD;
+TEST_INFO SEMAPHORE_WAIT_AVG_MS Value=0.1&#xD;
+TEST_INFO SEMAPHORE_WAIT_MAX_MS Value=1.9&#xD;
+TEST_INFO HOST_TOTAL_MS Value=7971.1&#xD;
+TEST_INFO FIRST_LAUNCH_MS Value=0.0&#xD;
+TEST_INFO LAST_LAUNCH_MS Value=7751.1&#xD;
+TEST_INFO FIRST_FORWARD_START_MS Value=1.9&#xD;
+TEST_INFO LAST_FORWARD_START_MS Value=7751.2&#xD;
+TEST_INFO FIRST_FORWARD_END_MS Value=39.6&#xD;
+TEST_INFO LAST_FORWARD_END_MS Value=7969.8&#xD;
+TEST_INFO AVG_ACTIVE_FORWARDERS Value=7.91&#xD;
+TEST_INFO DISPATCH_SAMPLES Count=500&#xD;
+TEST_INFO DISPATCH_WAIT_MIN_MS Value=0.00&#xD;
+TEST_INFO DISPATCH_WAIT_AVG_MS Value=108.25&#xD;
+TEST_INFO DISPATCH_WAIT_P50_MS Value=47.05&#xD;
+TEST_INFO DISPATCH_WAIT_P95_MS Value=202.65&#xD;
+TEST_INFO DISPATCH_WAIT_P99_MS Value=203.51&#xD;
+TEST_INFO DISPATCH_WAIT_MAX_MS Value=204.47&#xD;
+TEST_INFO DISPATCH_WAIT_TOTAL_MS Value=54125.3&#xD;
+TEST_INFO DISPATCH_PROCESS_MIN_MS Value=14.37&#xD;
+TEST_INFO DISPATCH_PROCESS_AVG_MS Value=15.85&#xD;
+TEST_INFO DISPATCH_PROCESS_P50_MS Value=15.51&#xD;
+TEST_INFO DISPATCH_PROCESS_P95_MS Value=16.25&#xD;
+TEST_INFO DISPATCH_PROCESS_P99_MS Value=30.82&#xD;
+TEST_INFO DISPATCH_PROCESS_MAX_MS Value=32.77&#xD;
+TEST_INFO DISPATCH_PROCESS_TOTAL_MS Value=7923.3&#xD;
+TEST_INFO MAX_ACTIVE_FORWARDERS Count=16&#xD;
+TEST_INFO ACTIVE_FORWARDERS_FINAL Count=0&#xD;
+TEST_INFO LOG_SAMPLES Count=7503&#xD;
+TEST_INFO LOG_SAMPLES_DROPPED Count=0&#xD;
+TEST_INFO LOG_FILE_RETRIES Count=0&#xD;
+TEST_INFO LOG_PREP min=0,002 avg=0,023 p50=0,016 p95=0,058 p99=0,096 max=2,741 sum=175,5&#xD;
+TEST_INFO LOG_LOCK_WAIT min=0,000 avg=0,042 p50=0,000 p95=0,192 p99=0,735 max=6,251 sum=318,0&#xD;
+TEST_INFO LOG_FILE_WRITE min=0,006 avg=0,036 p50=0,024 p95=0,084 p99=0,129 max=6,124 sum=272,1&#xD;
+TEST_INFO LOG_CONSOLE_WRITE min=0,001 avg=0,009 p50=0,006 p95=0,022 p99=0,040 max=0,245 sum=65,8&#xD;
+TEST_INFO REQUESTS_WITHOUT_RETRY Count=500&#xD;
+TEST_INFO REQUESTS_WITH_ONE_RETRY Count=0&#xD;
+TEST_INFO REQUESTS_WITH_TWO_RETRIES Count=0&#xD;
+TEST_INFO TOTAL_CONNECT_RETRIES Count=0&#xD;
+TEST_INFO MAX_CONNECT_RETRIES Count=0&#xD;
+TEST_INFO LOG_CONNECT_MS(first attempt-&gt;CONNECTED, all) n=500 min=0 avg=0.3 p50=0 p95=1 p99=2 max=15&#xD;
+TEST_INFO LOG_CONNECT_MS(no retry) n=500 min=0 avg=0.3 p50=0 p95=1 p99=2 max=15&#xD;
+TEST_INFO LOG_CONNECT_MS(with retry) n=0&#xD;
+TEST_INFO LOG_FORWARD_MS(BEGIN-&gt;SUCCESS) n=500 min=33 avg=125.6 p50=64 p95=220 p99=221 max=233&#xD;
+TEST_INFO LOG_LINES_WITHOUT_TIMESTAMP Count=0&#xD;
+TEST_INFO UNIQUE_REQUESTS Count=500&#xD;
+TEST_INFO UNIQUE_COMMANDS Count=500&#xD;
+TEST_INFO CONNECT_TIMEOUT_EVENTS Count=0&#xD;
+TEST_INFO CONNECT_TIMEOUT_AFFECTED_REQUESTS Count=0&#xD;
+TEST_INFO MAX_CONNECT_TIMEOUTS_PER_REQUEST Count=0&#xD;
+TEST_INFO SUCCESSFUL_FORWARDINGS Count=500&#xD;
+TEST_INFO LOST_COMMANDS Count=0&#xD;
+TEST_INFO HOST_PID=32932 HOST_LOG_LINES=7509&#xD;
+</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>
