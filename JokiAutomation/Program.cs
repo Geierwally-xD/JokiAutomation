@@ -100,6 +100,13 @@ namespace JokiAutomation
                         return;
                     }
 
+                    if (!IsRequestProvablyNotSent(forwardResult))
+                    {
+                        Environment.ExitCode = forwardResult.ExitCode;
+                        LogData.LogLifecycle("FORWARDER", "FORWARDER_NO_FALLBACK", $"RequestId={forwardResult.RequestId} ExitCode={Environment.ExitCode} State={forwardResult.State} Reason=RequestPossiblySent");
+                        return;
+                    }
+
                     try
                     {
                         mutexAcquired = singleInstanceMutex.WaitOne(0, false);
@@ -610,10 +617,18 @@ namespace JokiAutomation
             return CommandExitCodes.CommandFailed;
         }
 
+        internal static bool IsRequestProvablyNotSent(PipeCommandResponse response)
+        {
+            return response == null
+                || (!response.Accepted && response.ExitCode == CommandExitCodes.PipeConnectFailed);
+        }
+
         private static PipeCommandResponse ForwardToPrimaryInstance(string[] args)
         {
             try
             {
+                PipeCommandResponse lastResponse = null;
+
                 for (int attempt = 1; attempt <= 3; attempt++)
                 {
                     try
@@ -622,7 +637,11 @@ namespace JokiAutomation
                         {
                             var client = new SingleInstanceCommandClient();
                             PipeCommandResponse response = client.ForwardAsync(args, cts.Token).GetAwaiter().GetResult();
-                            if (response != null && response.Accepted)
+                            lastResponse = response;
+
+                            // Only a connect failure proves that no request was sent.
+                            // Any other outcome (ACK, timeout, IO error, server rejection) must not be re-sent.
+                            if (!IsRequestProvablyNotSent(response))
                             {
                                 return response;
                             }
@@ -630,17 +649,27 @@ namespace JokiAutomation
                     }
                     catch (Exception ex)
                     {
-                        LogData.LogLifecycle("FORWARDER", "FORWARDER_RETRY",
+                        LogData.LogLifecycle("FORWARDER", "FORWARDER_NO_RETRY",
                             $"Attempt={attempt} Exception={ex.GetType().Name} Message=\"{EscapeForLifecycle(ex.Message)}\"");
+                        return new PipeCommandResponse
+                        {
+                            RequestId = string.Empty,
+                            Accepted = false,
+                            Completed = false,
+                            State = PipeCommandStates.Rejected,
+                            ExitCode = CommandExitCodes.CommandFailed,
+                            Message = ex.Message
+                        };
                     }
 
                     if (attempt < 3)
                     {
+                        LogData.LogLifecycle("FORWARDER", "FORWARDER_RETRY", $"Attempt={attempt} Reason=NotSent");
                         Thread.Sleep(200);
                     }
                 }
 
-                return null;
+                return lastResponse;
             }
             catch (OperationCanceledException ex)
             {
@@ -664,7 +693,7 @@ namespace JokiAutomation
                     Accepted = false,
                     Completed = false,
                     State = PipeCommandStates.Rejected,
-                    ExitCode = CommandExitCodes.PipeConnectFailed,
+                    ExitCode = CommandExitCodes.CommandFailed,
                     Message = ex.Message
                 };
             }
@@ -2813,7 +2842,16 @@ namespace JokiAutomation
                     LogData.LogLifecycle("FORWARDER", "PIPE_CONNECTED", $"RequestId={requestId}");
 
                     byte[] requestPayload = SingleInstanceCommandProtocol.Serialize(request);
-                    await SingleInstanceCommandProtocol.WriteMessageAsync(pipe, requestPayload, token).ConfigureAwait(false);
+                    try
+                    {
+                        await SingleInstanceCommandProtocol.WriteMessageAsync(pipe, requestPayload, token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "PIPE_WRITE_FAILED", $"RequestId={requestId} Exception={ex.GetType().Name} Message=\"{SingleInstanceCommandProtocol.Escape(ex.Message)}\" Delivery=Unknown");
+                        return new PipeCommandResponse { RequestId = requestId, ExitCode = CommandExitCodes.CommandFailed, Accepted = false, Completed = false, State = PipeCommandStates.Rejected, Message = ex.Message };
+                    }
+
                     LogData.LogLifecycle("FORWARDER", "PIPE_REQUEST_SENT", $"RequestId={requestId}");
 
                     PipeCommandResponse response;
@@ -2839,6 +2877,11 @@ namespace JokiAutomation
                             Message = ex.Message
                         };
                     }
+                    catch (Exception ex)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "PIPE_ACK_READ_FAILED", $"RequestId={requestId} Exception={ex.GetType().Name} Message=\"{SingleInstanceCommandProtocol.Escape(ex.Message)}\" Execution=Unknown");
+                        return new PipeCommandResponse { RequestId = requestId, ExitCode = CommandExitCodes.CommandFailed, Accepted = false, Completed = false, State = PipeCommandStates.Rejected, Message = ex.Message };
+                    }
 
                     if (response == null || !string.Equals(response.RequestId, requestId, StringComparison.Ordinal))
                     {
@@ -2848,6 +2891,12 @@ namespace JokiAutomation
 
                     LogData.LogLifecycle("FORWARDER", "PIPE_ACK_RECEIVED", $"RequestId={requestId} Accepted={response.Accepted} Completed={response.Completed} State={response.State} ExitCode={response.ExitCode}");
                     LogData.LogLifecycle("FORWARDER", "PIPE_FORWARD_SUCCESS", $"RequestId={requestId} ExitCode={response.ExitCode}");
+                    if (!response.Accepted && response.ExitCode == CommandExitCodes.PipeConnectFailed)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "PIPE_SERVER_EXITCODE_NORMALIZED", $"RequestId={requestId} ServerExitCode={response.ExitCode} ServerState={response.State} NormalizedExitCode={CommandExitCodes.CommandFailed}");
+                        response.ExitCode = CommandExitCodes.CommandFailed;
+                    }
+
                     return response;
                 }
             }

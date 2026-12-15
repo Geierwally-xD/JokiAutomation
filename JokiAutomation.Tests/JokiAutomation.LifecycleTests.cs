@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -492,6 +493,106 @@ namespace JokiAutomation.Tests
             Assert.That(newLog, Does.Contain("Event=PIPE_CONNECT_FAILED"), newLog);
             Assert.That(newLog, Does.Not.Contain("Event=PIPE_ACK_TIMEOUT"), newLog);
             Assert.That(newLog, Does.Not.Contain("Event=PIPE_RESPONSE_TIMEOUT"), newLog);
+        }
+
+        // Simulates an ACK read failure (pipe closed after the request was fully read).
+        // It does NOT prove the behavior for a real ACK timeout.
+        [Test]
+        [Category("Lifecycle")]
+        public async Task Forwarder_AckLost_AfterRequestReceived_DoesNotResendOrFallback()
+        {
+            string suffix = Guid.NewGuid().ToString("N");
+            string mutexName = $"Global\\JokiAutomation_AckLoss_{suffix}";
+            string pipe = $"JokiAutomation.AckLoss.{suffix}";
+            string command = $"AckLossProbe_{suffix}";
+            string exeDirectory = Path.GetDirectoryName(_exePath) ?? string.Empty;
+            string logPath = Path.Combine(exeDirectory, "RasPiAutomationLog.txt");
+            long beforeLength = File.Exists(logPath) ? new FileInfo(logPath).Length : 0;
+
+            // The test owns the mutex so the forwarder can never become primary and execute the command locally.
+            bool mutexHeld = false;
+            var mutexReady = new ManualResetEventSlim(false);
+            var releaseMutex = new ManualResetEventSlim(false);
+            var holder = new Thread(() =>
+            {
+                using (var mutex = new Mutex(false, mutexName))
+                {
+                    try { mutexHeld = mutex.WaitOne(0, false); }
+                    catch (AbandonedMutexException) { mutexHeld = true; }
+                    mutexReady.Set();
+                    if (mutexHeld)
+                    {
+                        releaseMutex.Wait();
+                        try { mutex.ReleaseMutex(); } catch { }
+                    }
+                }
+            });
+            holder.IsBackground = true;
+            holder.Start();
+
+            var requestIds = new List<string>();
+            var serverCts = new CancellationTokenSource();
+            Task serverTask = null;
+            ProcessResult result;
+
+            try
+            {
+                mutexReady.Wait();
+                Assert.That(mutexHeld, Is.True, "Test could not acquire its private mutex.");
+
+                serverTask = Task.Run(async () =>
+                {
+                    while (!serverCts.IsCancellationRequested)
+                    {
+                        using (var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
+                        {
+                            try
+                            {
+                                await server.WaitForConnectionAsync(serverCts.Token);
+                                byte[] payload = await SingleInstanceCommandProtocol.ReadMessageAsync(server, serverCts.Token);
+                                PipeCommandRequest request = SingleInstanceCommandProtocol.Deserialize<PipeCommandRequest>(payload);
+                                lock (requestIds) { requestIds.Add(request.RequestId); }
+                            }
+                            catch (OperationCanceledException) { break; }
+                            catch (IOException) { }
+                            // Leaving the using block closes the pipe without sending an ACK.
+                        }
+                    }
+                });
+
+                var environmentVariables = new Dictionary<string, string>
+                {
+                    ["JOKI_SINGLE_INSTANCE_MUTEX"] = mutexName,
+                    ["JOKI_COMMAND_PIPE"] = pipe
+                };
+
+                result = await RunAsync(Quote(command), TimeSpan.FromSeconds(60), environmentVariables);
+            }
+            finally
+            {
+                serverCts.Cancel();
+                if (serverTask != null)
+                {
+                    try { await serverTask; } catch (OperationCanceledException) { }
+                }
+                releaseMutex.Set();
+                holder.Join(5000);
+                serverCts.Dispose();
+            }
+
+            string[] ids;
+            lock (requestIds) { ids = requestIds.ToArray(); }
+            string newLog = ReadAppendedLog(logPath, beforeLength);
+
+            Assert.That(result.TimedOut, Is.False, result.Combined);
+            Assert.That(ids.Length, Is.EqualTo(1), "Request must be received exactly once. " + result.Combined + newLog);
+            Assert.That(ids.Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(1));
+            Assert.That(result.ExitCode, Is.Not.EqualTo(4), result.Combined);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Combined);
+            Assert.That(newLog, Does.Contain("Event=FORWARDER_NO_FALLBACK"), newLog);
+            Assert.That(newLog, Does.Contain("Reason=RequestPossiblySent"), newLog);
+            Assert.That(newLog, Does.Not.Contain("Event=FORWARDER_RETRY"), newLog);
+            Assert.That(newLog, Does.Not.Contain("Event=FORWARDER_PRIMARY_FALLBACK"), newLog);
         }
 
         [Test]
