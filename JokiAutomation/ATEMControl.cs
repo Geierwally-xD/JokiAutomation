@@ -312,6 +312,7 @@ namespace JokiAutomation
             string switchId = null)
         {
             ValidateConnection();
+            EnsureComOwnerThread("SetProgramInputAsync-Entry");
 
             TimeSpan effectiveTimeout = timeout ?? DefaultTransitionTimeout;
             string correlationId = string.IsNullOrWhiteSpace(switchId)
@@ -355,6 +356,7 @@ namespace JokiAutomation
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
+                    EnsureComOwnerThread("SetProgramInputAsync-ProgramReadback");
                     long confirmedProgram = 0;
                     _mixEffectBlock.GetProgramInput(out confirmedProgram);
                     if (confirmedProgram == targetInput)
@@ -371,6 +373,7 @@ namespace JokiAutomation
 
                 long finalProgram = 0;
                 long finalPreview = 0;
+                EnsureComOwnerThread("SetProgramInputAsync-FinalReadback");
                 _mixEffectBlock.GetProgramInput(out finalProgram);
                 _mixEffectBlock.GetPreviewInput(out finalPreview);
                 PersistentLog($"[ATEM_PROGRAM_SET_FAILED] SwitchId={correlationId} Source={normalizedSourceTag} TargetInput={targetInput} ProgramBefore={currentProgram} PreviewBefore={currentPreview} ProgramAfter={finalProgram} PreviewAfter={finalPreview} PID={pid} TID={Thread.CurrentThread.ManagedThreadId} RequestId={normalizedRequestId} SceneId={normalizedSceneId}");
@@ -493,6 +496,7 @@ namespace JokiAutomation
                 // ── Step 7: Log final state ──────────────────────────────────
                 long finalProgram = 0;
                 long finalPreview = 0;
+                EnsureComOwnerThread("TransitionToProgramInputAsync-FinalReadback");
                 _mixEffectBlock.GetProgramInput(out finalProgram);
                 _mixEffectBlock.GetPreviewInput(out finalPreview);
                 PersistentLog($"[ATEM_PROGRAM_PREVIEW_FINAL] SwitchId={correlationId} Source={normalizedSourceTag} TargetInput={targetInput} ProgramBefore={currentProgram} PreviewBefore={currentPreview} ProgramAfter={finalProgram} PreviewAfter={finalPreview} PID={pid} TID={Thread.CurrentThread.ManagedThreadId} RequestId={normalizedRequestId} SceneId={normalizedSceneId}");
@@ -584,6 +588,7 @@ namespace JokiAutomation
             while (sw.Elapsed < timeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                EnsureComOwnerThread("WaitForPreviewInputAsync-Readback");
                 long prv = 0;
                 _mixEffectBlock.GetPreviewInput(out prv);
                 if (prv == expectedInput)
@@ -612,6 +617,7 @@ namespace JokiAutomation
             while (sw.Elapsed < timeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                EnsureComOwnerThread("WaitForProgramInputAsync-Readback");
 
                 long pgm = 0;
                 _mixEffectBlock.GetProgramInput(out pgm);
@@ -626,6 +632,7 @@ namespace JokiAutomation
             }
 
             // Timeout
+            EnsureComOwnerThread("WaitForProgramInputAsync-FinalReadback");
             long finalPgm = 0, finalPrv = 0;
             _mixEffectBlock.GetProgramInput(out finalPgm);
             _mixEffectBlock.GetPreviewInput(out finalPrv);
@@ -830,6 +837,7 @@ namespace JokiAutomation
         public void EnablePictureInPicture(VideoSource source)
         {
             ValidateConnection();
+            EnsureComOwnerThread("EnablePictureInPicture");
             try
             {
                 IBMDSwitcherKey key = GetUpstreamKey(0);
@@ -852,6 +860,7 @@ namespace JokiAutomation
             TimeSpan? timeout = null)
         {
             ValidateConnection();
+            EnsureComOwnerThread("DisablePictureInPictureAsync-Entry");
             TimeSpan effectiveTimeout = timeout ?? TimeSpan.FromSeconds(2);
             Stopwatch stopwatch = Stopwatch.StartNew();
             Exception lastError = null;
@@ -864,6 +873,7 @@ namespace JokiAutomation
 
                 try
                 {
+                    EnsureComOwnerThread("DisablePictureInPictureAsync-BeforeReadback");
                     IBMDSwitcherKey key = GetUpstreamKey(0);
                     if (key == null)
                     {

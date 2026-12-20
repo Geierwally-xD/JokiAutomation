@@ -43,6 +43,20 @@ namespace JokiAutomation.Tests.Unit
         }
 
         [Test]
+        public async Task SuccessfulSimulation_PublishesAlreadyCompletedAudioTicket()
+        {
+            Form1.ConfigurePredigtAudioSimulation(new[] { "--SimAudio=Success" });
+            var ticket = new SceneTaskTicket();
+
+            bool result = await Form1.ExecutePredigtAudioSimulationAsyncForTests(CancellationToken.None);
+            if (result) Form1.PublishSimulatedAudioCompletion(ticket);
+
+            Assert.That(result, Is.True);
+            Assert.That(ticket.AudioCompletion.Task.IsCompleted, Is.True);
+            Assert.That(ticket.AudioCompletion.Task.Result.IsCompleted, Is.True);
+        }
+
+        [Test]
         public async Task NoResponse_ReturnsFalseImmediately()
         {
             Form1.ConfigurePredigtAudioSimulation(new[] { "--SimAudio=NoResponse" });

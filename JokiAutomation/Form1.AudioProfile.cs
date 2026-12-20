@@ -54,6 +54,15 @@ namespace JokiAutomation
             };
         }
 
+        internal static void PublishSimulatedAudioCompletion(SceneTaskTicket ticket)
+        {
+            if (ticket == null) throw new ArgumentNullException(nameof(ticket));
+            if (!ticket.AudioCompletion.TrySetResult(Task.CompletedTask))
+            {
+                throw new InvalidOperationException("Audio completion ticket was already assigned.");
+            }
+        }
+
         internal const int PredigtProfileIndex = 2;
         internal const int PredigtCommandId = 114;
 
@@ -315,14 +324,20 @@ namespace JokiAutomation
             string profileName,
             TimeSpan? postSendDelay = null,
             CancellationToken cancellationToken = default,
-            bool waitForCompletion = true)
+            bool waitForCompletion = true,
+            SceneTaskTicket sceneTaskTicket = null)
         {
             _logDat?.sendInfoMessage($"[AUDIO] PROFILE_BEGIN Profile=\"{profileName}\" Source=\"CLI_NAME\"");
 
             if (_predigtAudioSimulationMode != PredigtAudioSimulationMode.Disabled
                 && string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase))
             {
-                return await ApplyPredigtAudioSimulationAsync(profileName, cancellationToken);
+                bool simulatedSuccess = await ApplyPredigtAudioSimulationAsync(profileName, cancellationToken);
+                if (simulatedSuccess && !waitForCompletion && sceneTaskTicket != null)
+                {
+                    PublishSimulatedAudioCompletion(sceneTaskTicket);
+                }
+                return simulatedSuccess;
             }
 
             LogAudioProfileListState(profileName);
@@ -341,7 +356,7 @@ namespace JokiAutomation
                 && (listBox4 == null || listBox4.Items.Count == 0))
             {
                 _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileListUnavailable ProfileIndex=2 CommandId=114");
-                return await SendAudioProfileAsync(PredigtProfileIndex, "CLI_NAME_FALLBACK", profileName, postSendDelay, cancellationToken, waitForCompletion);
+                return await SendAudioProfileAsync(PredigtProfileIndex, "CLI_NAME_FALLBACK", profileName, postSendDelay, cancellationToken, waitForCompletion, sceneTaskTicket);
             }
 
             if (listBox4 == null || listBox4.Items.Count == 0)
@@ -377,14 +392,14 @@ namespace JokiAutomation
                 if (string.Equals(profileName, "Predigt", StringComparison.OrdinalIgnoreCase))
                 {
                     _logDat?.sendInfoMessage("JokiAutomation\n[PREDIGT_PROFILE_FALLBACK] Profile=Predigt Reason=ProfileMissing ProfileIndex=2 CommandId=114");
-                    return await SendAudioProfileAsync(PredigtProfileIndex, "CLI_NAME_FALLBACK", profileName, postSendDelay, cancellationToken, waitForCompletion);
+                    return await SendAudioProfileAsync(PredigtProfileIndex, "CLI_NAME_FALLBACK", profileName, postSendDelay, cancellationToken, waitForCompletion, sceneTaskTicket);
                 }
 
                 _logDat?.sendInfoMessage($"JokiAutomation\nTonprofil '{profileName}' nicht gefunden.");
                 return false;
             }
 
-            return await SendAudioProfileAsync(profileIndex, "CLI_NAME", profileName, postSendDelay, cancellationToken, waitForCompletion);
+            return await SendAudioProfileAsync(profileIndex, "CLI_NAME", profileName, postSendDelay, cancellationToken, waitForCompletion, sceneTaskTicket);
         }
 
         private async Task<bool> ApplyAudioProfileByIndexAsync(
@@ -408,7 +423,8 @@ namespace JokiAutomation
             string requestedName,
             TimeSpan? postSendDelay = null,
             CancellationToken cancellationToken = default,
-            bool waitForCompletion = true)
+            bool waitForCompletion = true,
+            SceneTaskTicket sceneTaskTicket = null)
         {
             TimeSpan effectiveDelay = postSendDelay ?? TimeSpan.FromMilliseconds(500);
             bool predigtAudioExecuteStarted = false;
@@ -516,12 +532,17 @@ namespace JokiAutomation
                     return true;
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 DateTime queuedAtUtc = DateTime.UtcNow;
-                // Expose the completion Task for THIS specific audio segment so that callers
-                // which require correctness (e.g. the CLI/CommandInterpreter path) can await
-                // it before reporting command success, without blocking the parallel
-                // visual/PTZ/ATEM work that proceeds immediately after this method returns.
-                _pendingAudioCompletionTask = QueueAudioProfileDispatch(commandID, requestedName, source, effectiveDelay, _activeCommandRequestId.Value, queuedAtUtc);
+                Task completionTask = QueueAudioProfileDispatch(commandID, requestedName, source, effectiveDelay, _activeCommandRequestId.Value, queuedAtUtc);
+                if (sceneTaskTicket == null)
+                {
+                    _pendingAudioCompletionTask = completionTask;
+                }
+                else if (!sceneTaskTicket.AudioCompletion.TrySetResult(completionTask))
+                {
+                    throw new InvalidOperationException("Audio completion ticket was already assigned.");
+                }
                 _logDat?.sendInfoMessage(
                     $"JokiAutomation\n[AUDIO_DISPATCH_QUEUED] Command=30 ID={commandID} RequestId='{_activeCommandRequestId.Value}' QueuedAtUtc='{queuedAtUtc:O}'");
                 _logDat?.sendInfoMessage(
@@ -680,6 +701,19 @@ namespace JokiAutomation
         internal Task<bool> ExecuteSceneAudioProfileAsync(string profileName, CancellationToken cancellationToken = default)
         {
             return ApplyAudioProfileByNameAsync(profileName, postSendDelay: null, cancellationToken, waitForCompletion: true);
+        }
+
+        internal Task<bool> QueueSceneAudioProfileAsync(string profileName, SceneTaskTicket ticket, CancellationToken cancellationToken)
+        {
+            if (ticket == null) throw new ArgumentNullException(nameof(ticket));
+            return ApplyAudioProfileByNameAsync(profileName, postSendDelay: null, cancellationToken, waitForCompletion: false, sceneTaskTicket: ticket);
+        }
+
+        internal async Task AwaitSceneAudioCompletionAsync(SceneTaskTicket ticket)
+        {
+            if (ticket == null) throw new ArgumentNullException(nameof(ticket));
+            Task completion = await ticket.AudioCompletion.Task.ConfigureAwait(false);
+            await completion.ConfigureAwait(false);
         }
     }
 }

@@ -3061,6 +3061,110 @@ internal async Task ExecutePredigtVideoAsync()
     _logDat?.sendInfoMessage("[PREDIGT_VIDEO_END] ExitCode=0");
 }
 
+internal async Task<HardwareCompletionResult> ExecuteScenePictureInPictureAsync(
+    bool active,
+    ATEMControl.VideoSource source,
+    CancellationToken cancellationToken)
+{
+    cancellationToken.ThrowIfCancellationRequested();
+    if (_atemControl == null || !_atemControl.IsConnected)
+    {
+        return new HardwareCompletionResult { Error = "ATEM nicht verbunden" };
+    }
+
+    try
+    {
+        if (active)
+        {
+            _atemControl.EnablePictureInPicture(source);
+        }
+        else
+        {
+            await _atemControl.DisablePictureInPictureAsync(cancellationToken).ConfigureAwait(true);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return _atemControl.ReadPictureInPicture(active);
+    }
+    catch (OperationCanceledException)
+    {
+        throw;
+    }
+    catch (Exception ex)
+    {
+        return new HardwareCompletionResult { Error = ex.Message, Exception = ex };
+    }
+}
+
+internal async Task<HardwareCompletionResult> ExecuteSceneAtemProgramSwitchAsync(
+    ATEMControl.VideoSource source,
+    TimeSpan? timeout,
+    CancellationToken cancellationToken,
+    string sceneId,
+    string requestId)
+{
+    cancellationToken.ThrowIfCancellationRequested();
+    if (_atemControl == null || !_atemControl.IsConnected)
+    {
+        return new HardwareCompletionResult { Error = "ATEM nicht verbunden" };
+    }
+
+    try
+    {
+        await _atemControl.SetProgramInputAsync(source, cancellationToken, timeout,
+            "SceneTaskGraph", sceneId, requestId).ConfigureAwait(true);
+        cancellationToken.ThrowIfCancellationRequested();
+        return _atemControl.ReadProgramInput(source);
+    }
+    catch (OperationCanceledException)
+    {
+        throw;
+    }
+    catch (Exception ex)
+    {
+        return new HardwareCompletionResult { Error = ex.Message, Exception = ex };
+    }
+}
+
+internal async Task<CommandResult> RecallScenePresetAsync(
+    int presetNumber,
+    SceneTaskTicket ticket,
+    CancellationToken cancellationToken)
+{
+    if (ticket == null) throw new ArgumentNullException(nameof(ticket));
+    cancellationToken.ThrowIfCancellationRequested();
+    if (_canonPtzController == null || !_canonPtzController.IsConnected)
+    {
+        var disconnected = CommandResult.Fail("RecallPreset", "Canon PTZ nicht verbunden");
+        ticket.PtzRecall.TrySetResult(disconnected);
+        return disconnected;
+    }
+
+    CommandResult result = await _canonPtzController.RecallPresetAsync(presetNumber).ConfigureAwait(false);
+    ticket.PtzRecall.TrySetResult(result);
+    return result;
+}
+
+internal async Task<PresetCompletionResult> AwaitScenePresetCompletionAsync(
+    SceneTaskTicket ticket,
+    TimeSpan timeout,
+    CancellationToken cancellationToken)
+{
+    if (ticket == null) throw new ArgumentNullException(nameof(ticket));
+    CommandResult recall = await ticket.PtzRecall.Task.ConfigureAwait(false);
+    if (!( _canonPtzController is XcCanonPtzController xcController))
+    {
+        return new PresetCompletionResult
+        {
+            CommandAccepted = recall != null && recall.Success,
+            Outcome = PresetCompletionOutcome.CommunicationError,
+            Error = "Canon Preset-Status/Completion nicht verfügbar"
+        };
+    }
+
+    return await xcController.AwaitPresetCompletionAsync(recall, timeout, cancellationToken: cancellationToken).ConfigureAwait(false);
+}
+
 /// <summary>
 /// Phase 2F: single source of truth for the "active PTZ" condition that selects between the
 /// production PTZ orchestrator path and the legacy RasPi positioning path. Reused identically by

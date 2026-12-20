@@ -1009,6 +1009,38 @@ namespace JokiAutomation
 
         private static async Task<int> ExecuteMigratedAudioCommandAsync(Form1 form, PipelineCommand command)
         {
+            if (command?.TaskAction == SceneTaskAction.AudioEnqueue)
+            {
+                return await ExecuteOnUiThreadAsync(form, async () =>
+                {
+                    try
+                    {
+                        bool queued = await form.QueueSceneAudioProfileAsync(command.TaskValue, command.TaskTicket, command.CancellationToken).ConfigureAwait(true);
+                        command.ExecutionResult = queued ? Form1.AudioEnqueuedResult() : Form1.AudioEnqueueFailedResult(null);
+                        return queued ? CommandExitCodes.Success : CommandExitCodes.CommandFailed;
+                    }
+                    catch (Exception ex)
+                    {
+                        command.ExecutionResult = Form1.AudioEnqueueFailedResult(ex);
+                        throw;
+                    }
+                }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
+            }
+            if (command?.TaskAction == SceneTaskAction.AudioCompletion)
+            {
+                try
+                {
+                    await form.AwaitSceneAudioCompletionAsync(command.TaskTicket).ConfigureAwait(false);
+                    command.ExecutionResult = Form1.AudioExecutionCompletedResult();
+                    return CommandExitCodes.Success;
+                }
+                catch (Exception ex)
+                {
+                    command.ExecutionResult = Form1.AudioExecutionFailedResult(ex);
+                    throw;
+                }
+            }
+
             if (command?.CommandName != null && MigratedSceneAudioProfiles.TryGetValue(command.CommandName, out string profileName))
             {
                 bool success = await form.ExecuteSceneAudioProfileAsync(profileName, command.CancellationToken).ConfigureAwait(false);
@@ -1033,6 +1065,28 @@ namespace JokiAutomation
 
         private static async Task<int> ExecuteMigratedVideoCommandAsync(Form1 form, PipelineCommand command)
         {
+            if (command?.TaskAction == SceneTaskAction.PictureInPicture)
+            {
+                return await ExecuteOnUiThreadAsync(form, async () =>
+                {
+                    HardwareCompletionResult result = await form.ExecuteScenePictureInPictureAsync(command.TaskFlag,
+                        (ATEMControl.VideoSource)command.TaskNumber, command.CancellationToken).ConfigureAwait(true);
+                    command.ExecutionResult = result;
+                    return result.Success ? CommandExitCodes.Success : CommandExitCodes.CommandFailed;
+                }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
+            }
+            if (command?.TaskAction == SceneTaskAction.AtemProgramSwitch)
+            {
+                return await ExecuteOnUiThreadAsync(form, async () =>
+                {
+                    HardwareCompletionResult result = await form.ExecuteSceneAtemProgramSwitchAsync(
+                        (ATEMControl.VideoSource)command.TaskNumber, command.TaskTimeout, command.CancellationToken,
+                        command.SceneId.ToString("N"), ResolveExecutorRequestId(command)).ConfigureAwait(true);
+                    command.ExecutionResult = result;
+                    return result.Success ? CommandExitCodes.Success : CommandExitCodes.CommandFailed;
+                }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
+            }
+
             // ATEM COM operations must run on the WinForms
             // UI thread that owns the ATEM connection.
             if (string.Equals(command?.CommandName, "Predigt", StringComparison.OrdinalIgnoreCase))
@@ -1068,6 +1122,21 @@ namespace JokiAutomation
         // silently a no-op for an unexpected command.
         private static async Task<int> ExecutePositionCommandAsync(Form1 form, PipelineCommand command)
         {
+            if (command?.TaskAction == SceneTaskAction.PtzPresetMove)
+            {
+                CanonPtzCommon.CommandResult recall = await form.RecallScenePresetAsync(command.TaskNumber, command.TaskTicket, command.CancellationToken).ConfigureAwait(false);
+                command.ExecutionResult = recall;
+                return recall != null && recall.Success ? CommandExitCodes.Success : CommandExitCodes.CommandFailed;
+            }
+            if (command?.TaskAction == SceneTaskAction.PtzCompletion)
+            {
+                CanonRemoteControl.PresetCompletionResult completion = await form.AwaitScenePresetCompletionAsync(
+                    command.TaskTicket, command.TaskTimeout ?? TimeSpan.FromSeconds(30), command.CancellationToken).ConfigureAwait(false);
+                command.ExecutionResult = completion;
+                return completion.Outcome == CanonRemoteControl.PresetCompletionOutcome.Completed && completion.MovementObserved && completion.MovementStopped
+                    ? CommandExitCodes.Success : completion.Cancelled ? CommandExitCodes.CommandCanceled : CommandExitCodes.CommandFailed;
+            }
+
             if (string.Equals(command?.CommandName, "PositionControl", StringComparison.OrdinalIgnoreCase)
                 && command.Arguments != null && command.Arguments.Count >= 4)
             {
@@ -3423,6 +3492,23 @@ namespace JokiAutomation
         DependencyGraph
     }
 
+    internal enum SceneTaskAction
+    {
+        None,
+        PictureInPicture,
+        AudioEnqueue,
+        AudioCompletion,
+        AtemProgramSwitch,
+        PtzPresetMove,
+        PtzCompletion
+    }
+
+    internal sealed class SceneTaskTicket
+    {
+        public TaskCompletionSource<Task> AudioCompletion { get; } = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<CanonPtzCommon.CommandResult> PtzRecall { get; } = new TaskCompletionSource<CanonPtzCommon.CommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     internal sealed class PipelineCommand
     {
         // Internal correlation id used for dispatcher-internal bookkeeping (queueing, result matching).
@@ -3445,6 +3531,38 @@ namespace JokiAutomation
         // AP2: only evaluated for ScenePlans with ExecutionMode == DependencyGraph.
         public string CommandId { get; set; }
         public IReadOnlyList<string> DependsOn { get; set; } = Array.Empty<string>();
+        public SceneTaskAction TaskAction { get; set; }
+        public string TaskValue { get; set; }
+        public int TaskNumber { get; set; }
+        public bool TaskFlag { get; set; }
+        public TimeSpan? TaskTimeout { get; set; }
+        public string TaskTicketKey { get; set; }
+        public SceneTaskTicket TaskTicket { get; set; }
+        public object ExecutionResult { get; set; }
+
+        public PipelineCommand CreateDispatchCopy()
+        {
+            return new PipelineCommand
+            {
+                RequestId = RequestId,
+                SceneId = SceneId,
+                Pipeline = Pipeline,
+                CommandName = CommandName,
+                Arguments = Arguments,
+                CreatedAt = CreatedAt,
+                CancellationToken = CancellationToken,
+                ExternalRequestId = ExternalRequestId,
+                ExecutorSource = ExecutorSource,
+                CommandId = CommandId,
+                DependsOn = DependsOn,
+                TaskAction = TaskAction,
+                TaskValue = TaskValue,
+                TaskNumber = TaskNumber,
+                TaskFlag = TaskFlag,
+                TaskTimeout = TaskTimeout,
+                TaskTicketKey = TaskTicketKey
+            };
+        }
     }
 
     internal sealed class PipelineCommandResult
@@ -3457,6 +3575,7 @@ namespace JokiAutomation
         public string ErrorType { get; set; }
         public string ErrorMessage { get; set; }
         public long ElapsedMs { get; set; }
+        public object ExecutionResult { get; set; }
     }
 
     internal sealed class ScenePlan
@@ -3644,6 +3763,35 @@ namespace JokiAutomation
                     ExitCode = CommandExitCodes.InvalidArguments,
                     ErrorType = "ScenePlan",
                     ErrorMessage = "Scene plan could not be created"
+                };
+            }
+
+            if (scenePlan.ExecutionMode == SceneExecutionMode.DependencyGraph && (scenePlan.TaskCommands?.Count ?? 0) > 0)
+            {
+                PipelineCommand[] dispatchCommands = scenePlan.TaskCommands.Select(command =>
+                {
+                    PipelineCommand dispatchCommand = command?.CreateDispatchCopy();
+                    if (dispatchCommand != null)
+                    {
+                        dispatchCommand.SceneId = scenePlan.SceneId;
+                        dispatchCommand.ExternalRequestId = request.ExternalRequestId;
+                        dispatchCommand.ExecutorSource = request.Source;
+                        dispatchCommand.CancellationToken = cancellationToken;
+                        if (dispatchCommand.RequestId == Guid.Empty) dispatchCommand.RequestId = Guid.NewGuid();
+                    }
+                    return dispatchCommand;
+                }).ToArray();
+                scenePlan = new ScenePlan
+                {
+                    SceneId = scenePlan.SceneId,
+                    SceneName = scenePlan.SceneName,
+                    ExecutionMode = scenePlan.ExecutionMode,
+                    LegacyCommands = scenePlan.LegacyCommands,
+                    AudioCommands = scenePlan.AudioCommands,
+                    VideoCommands = scenePlan.VideoCommands,
+                    PositionCommands = scenePlan.PositionCommands,
+                    UiCommands = scenePlan.UiCommands,
+                    TaskCommands = dispatchCommands
                 };
             }
 
@@ -3932,6 +4080,11 @@ namespace JokiAutomation
                 {
                     return $"Invalid command type for CommandId '{command.CommandId}'";
                 }
+                if (!Enum.IsDefined(typeof(SceneTaskAction), command.TaskAction)
+                    || (command.TaskAction != SceneTaskAction.None && !IsTaskActionPipelineValid(command.TaskAction, command.Pipeline)))
+                {
+                    return $"Invalid task action for CommandId '{command.CommandId}'";
+                }
                 if (byId.ContainsKey(command.CommandId))
                 {
                     return $"Duplicate CommandId '{command.CommandId}'";
@@ -3988,7 +4141,106 @@ namespace JokiAutomation
                 }
             }
 
-            return ordered.Count == commands.Count ? null : "Circular dependency in plan";
+            if (ordered.Count != commands.Count)
+            {
+                return "Circular dependency in plan";
+            }
+
+            var ticketProducers = new Dictionary<string, SceneTaskAction>(StringComparer.Ordinal);
+            foreach (PipelineCommand command in commands)
+            {
+                bool usesTicket = command.TaskAction == SceneTaskAction.AudioEnqueue
+                    || command.TaskAction == SceneTaskAction.AudioCompletion
+                    || command.TaskAction == SceneTaskAction.PtzPresetMove
+                    || command.TaskAction == SceneTaskAction.PtzCompletion;
+                if (!usesTicket) continue;
+                if (string.IsNullOrWhiteSpace(command.TaskTicketKey))
+                {
+                    return $"CommandId '{command.CommandId}' requires a TaskTicketKey";
+                }
+
+                bool producesTicket = command.TaskAction == SceneTaskAction.AudioEnqueue
+                    || command.TaskAction == SceneTaskAction.PtzPresetMove;
+                if (producesTicket)
+                {
+                    if (ticketProducers.ContainsKey(command.TaskTicketKey))
+                    {
+                        return $"Duplicate ticket producer for key '{command.TaskTicketKey}'";
+                    }
+                    ticketProducers.Add(command.TaskTicketKey, command.TaskAction);
+                }
+            }
+
+            foreach (PipelineCommand command in commands)
+            {
+                SceneTaskAction producerAction;
+                if (command.TaskAction == SceneTaskAction.AudioCompletion)
+                {
+                    if (!ticketProducers.TryGetValue(command.TaskTicketKey, out producerAction)
+                        || producerAction != SceneTaskAction.AudioEnqueue)
+                    {
+                        return $"AudioCompletion '{command.CommandId}' has no matching AudioEnqueue ticket";
+                    }
+                    if (!HasDependencyPath(command, command.TaskTicketKey, SceneTaskAction.AudioEnqueue, byId))
+                    {
+                        return $"AudioCompletion '{command.CommandId}' must depend on its AudioEnqueue";
+                    }
+                }
+                else if (command.TaskAction == SceneTaskAction.PtzCompletion)
+                {
+                    if (!ticketProducers.TryGetValue(command.TaskTicketKey, out producerAction)
+                        || producerAction != SceneTaskAction.PtzPresetMove)
+                    {
+                        return $"PtzCompletion '{command.CommandId}' has no matching PtzPresetMove ticket";
+                    }
+                    if (!HasDependencyPath(command, command.TaskTicketKey, SceneTaskAction.PtzPresetMove, byId))
+                    {
+                        return $"PtzCompletion '{command.CommandId}' must depend on its PtzPresetMove";
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static bool HasDependencyPath(
+            PipelineCommand command,
+            string ticketKey,
+            SceneTaskAction producerAction,
+            IReadOnlyDictionary<string, PipelineCommand> byId)
+        {
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Stack<string>(command.DependsOn ?? Array.Empty<string>());
+            while (pending.Count > 0)
+            {
+                string dependencyId = pending.Pop();
+                if (!visited.Add(dependencyId) || !byId.TryGetValue(dependencyId, out PipelineCommand dependency)) continue;
+                if (dependency.TaskAction == producerAction
+                    && string.Equals(dependency.TaskTicketKey, ticketKey, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+                foreach (string parent in dependency.DependsOn ?? Array.Empty<string>()) pending.Push(parent);
+            }
+            return false;
+        }
+
+        private static bool IsTaskActionPipelineValid(SceneTaskAction action, CommandPipeline pipeline)
+        {
+            switch (action)
+            {
+                case SceneTaskAction.PictureInPicture:
+                case SceneTaskAction.AtemProgramSwitch:
+                    return pipeline == CommandPipeline.Video;
+                case SceneTaskAction.AudioEnqueue:
+                case SceneTaskAction.AudioCompletion:
+                    return pipeline == CommandPipeline.Audio;
+                case SceneTaskAction.PtzPresetMove:
+                case SceneTaskAction.PtzCompletion:
+                    return pipeline == CommandPipeline.Position;
+                default:
+                    return action == SceneTaskAction.None;
+            }
         }
 
         private Func<PipelineCommand, Task<int>> GetExecutor(CommandPipeline pipeline)
@@ -4045,6 +4297,20 @@ namespace JokiAutomation
                 return;
             }
 
+            var tickets = new Dictionary<string, SceneTaskTicket>(StringComparer.Ordinal);
+            foreach (PipelineCommand command in ordered)
+            {
+                if (!string.IsNullOrEmpty(command.TaskTicketKey))
+                {
+                    if (!tickets.TryGetValue(command.TaskTicketKey, out SceneTaskTicket ticket))
+                    {
+                        ticket = new SceneTaskTicket();
+                        tickets.Add(command.TaskTicketKey, ticket);
+                    }
+                    command.TaskTicket = ticket;
+                }
+            }
+
             var tasks = new Dictionary<string, Task<PipelineCommandResult>>(StringComparer.Ordinal);
             foreach (PipelineCommand command in ordered)
             {
@@ -4091,6 +4357,20 @@ namespace JokiAutomation
                 {
                     result = await ExecuteSingleCommandAsync(command, GetExecutor(command.Pipeline), source, command.Pipeline, cancellationToken).ConfigureAwait(false);
                 }
+                if (result.State == PipelineCommandState.Completed)
+                {
+                    bool ticketPublished = command.TaskAction == SceneTaskAction.AudioEnqueue
+                        ? command.TaskTicket?.AudioCompletion.Task.IsCompleted == true
+                        : command.TaskAction == SceneTaskAction.PtzPresetMove
+                            ? command.TaskTicket?.PtzRecall.Task.IsCompleted == true
+                            : true;
+                    if (!ticketPublished)
+                    {
+                        result = CreateNotRunResult(command, PipelineCommandState.Failed, CommandExitCodes.CommandFailed,
+                            "MissingTaskTicket", "Successful task producer did not publish its completion ticket");
+                    }
+                }
+                if (result.ExecutionResult == null) result.ExecutionResult = command.ExecutionResult;
             }
             catch (OperationCanceledException)
             {
@@ -4102,6 +4382,10 @@ namespace JokiAutomation
                 result = CreateNotRunResult(command, PipelineCommandState.Failed, CommandExitCodes.CommandFailed, ex.GetType().Name, ex.Message);
             }
 
+            if (result.ExecutionResult == null)
+            {
+                result.ExecutionResult = command.ExecutionResult;
+            }
             context.AddResult(result);
             return result;
         }
@@ -4194,6 +4478,7 @@ namespace JokiAutomation
                     Pipeline = pipeline,
                     State = state,
                     ExitCode = exitCode,
+                    ExecutionResult = command.ExecutionResult,
                     ElapsedMs = stopwatch.ElapsedMilliseconds,
                     ErrorType = state == PipelineCommandState.Failed ? "ExitCode" : null,
                     ErrorMessage = state == PipelineCommandState.Failed ? $"Command returned exit code {exitCode}" : null
