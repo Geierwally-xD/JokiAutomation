@@ -40,7 +40,7 @@ namespace JokiAutomation.Tests.Unit
             return request;
         }
 
-        private static (int legacyCount, int positionCount) InvokeCreateLegacyScenePlan(Form1 form, string[] arguments)
+        private static (int legacyCount, int positionCount, int taskCount, string executionMode) InvokeCreateLegacyScenePlan(Form1 form, string[] arguments)
         {
             object request = CreateRequest("PositionControl", arguments);
             object scenePlan = CreateLegacyScenePlanMethod.Invoke(null, new object[] { form, request, CancellationToken.None });
@@ -48,7 +48,9 @@ namespace JokiAutomation.Tests.Unit
 
             int legacyCount = ((System.Collections.ICollection)scenePlanType.GetProperty("LegacyCommands").GetValue(scenePlan)).Count;
             int positionCount = ((System.Collections.ICollection)scenePlanType.GetProperty("PositionCommands").GetValue(scenePlan)).Count;
-            return (legacyCount, positionCount);
+            int taskCount = ((System.Collections.ICollection)scenePlanType.GetProperty("TaskCommands").GetValue(scenePlan)).Count;
+            string executionMode = scenePlanType.GetProperty("ExecutionMode").GetValue(scenePlan).ToString();
+            return (legacyCount, positionCount, taskCount, executionMode);
         }
 
         /// <summary>
@@ -102,25 +104,27 @@ namespace JokiAutomation.Tests.Unit
         }
 
         // ---------------------------------------------------------------
-        // Testplan Teil A.2/A.3: hardwarefreier PTZ-Branch-Nachweis,
-        // parametrisiert für KG/KP/KT. Beweist: PositionCommand=1,
-        // LegacyCommand=0, wenn IsActivePtzPositionControlMode()=true.
+        // Testplan Teil A.2/A.3: hardwarefreier aktiver PTZ-Branch-Nachweis,
+        // parametrisiert für KG/KP/KT. Beweist: DependencyGraph mit sechs TaskCommands,
+        // PositionCommand=0 und LegacyCommand=0, wenn IsActivePtzPositionControlMode()=true.
         // ---------------------------------------------------------------
         [TestCase("KG")]
         [TestCase("KP")]
         [TestCase("KT")]
-        public void ActivePtzMode_PositionControl_ProducesExactlyOnePositionCommand_NoLegacyCommand(string profileCode)
+        public void ActivePtzMode_PositionControl_ProducesDependencyGraph_NoLegacyCommand(string profileCode)
         {
             using (Form1 form = CreateForm1WithPtzMode(ptzModeActive: true, canonPtzController: new FakeCanonPtzController()))
             {
                 Assert.That(form.IsActivePtzPositionControlMode(), Is.True,
                     "Precondition: active PTZ mode must be reported as active.");
 
-                (int legacyCount, int positionCount) = InvokeCreateLegacyScenePlan(
+                (int legacyCount, int positionCount, int taskCount, string executionMode) = InvokeCreateLegacyScenePlan(
                     form, new[] { "PositionControl", "Kanzel", profileCode });
 
-                Assert.That(positionCount, Is.EqualTo(1), $"{profileCode}: PositionCommand must be exactly 1.");
+                Assert.That(positionCount, Is.EqualTo(0), $"{profileCode}: PositionCommand must be 0 in DependencyGraph mode.");
                 Assert.That(legacyCount, Is.EqualTo(0), $"{profileCode}: LegacyCommand must be 0.");
+                Assert.That(executionMode, Is.EqualTo("DependencyGraph"), $"{profileCode}: ExecutionMode must be DependencyGraph.");
+                Assert.That(taskCount, Is.EqualTo(6), $"{profileCode}: Graph must contain audio enqueue/completion, cover, move, completion and final switch.");
             }
         }
 
@@ -135,9 +139,11 @@ namespace JokiAutomation.Tests.Unit
             {
                 Assert.That(form.IsActivePtzPositionControlMode(), Is.False);
 
-                (int legacyCount, int positionCount) = InvokeCreateLegacyScenePlan(
+                (int legacyCount, int positionCount, int taskCount, string executionMode) = InvokeCreateLegacyScenePlan(
                     form, new[] { "PositionControl", "Kanzel", "KG" });
 
+                Assert.That(taskCount, Is.EqualTo(0), "Inactive PTZ mode must not create graph tasks.");
+                Assert.That(executionMode, Is.Not.EqualTo("DependencyGraph"));
                 Assert.That(positionCount, Is.EqualTo(0), "PositionCommand must be 0 when PTZ mode is inactive.");
                 Assert.That(legacyCount, Is.EqualTo(1), "LegacyCommand must be 1 when PTZ mode is inactive.");
             }
@@ -151,9 +157,11 @@ namespace JokiAutomation.Tests.Unit
                 Assert.That(form.IsActivePtzPositionControlMode(), Is.False,
                     "Precondition: a null Canon controller must make the active-PTZ condition false even if _isPtzCameraMode=true.");
 
-                (int legacyCount, int positionCount) = InvokeCreateLegacyScenePlan(
+                (int legacyCount, int positionCount, int taskCount, string executionMode) = InvokeCreateLegacyScenePlan(
                     form, new[] { "PositionControl", "Kanzel", "KG" });
 
+                Assert.That(taskCount, Is.EqualTo(0), "Null controller must not create graph tasks.");
+                Assert.That(executionMode, Is.Not.EqualTo("DependencyGraph"));
                 Assert.That(positionCount, Is.EqualTo(0), "PositionCommand must be 0 when Canon PTZ controller is null.");
                 Assert.That(legacyCount, Is.EqualTo(1), "LegacyCommand must be 1 when Canon PTZ controller is null.");
             }

@@ -3101,7 +3101,8 @@ internal async Task<HardwareCompletionResult> ExecuteSceneAtemProgramSwitchAsync
     TimeSpan? timeout,
     CancellationToken cancellationToken,
     string sceneId,
-    string requestId)
+    string requestId,
+    TimeSpan? postSwitchDelay = null)
 {
     cancellationToken.ThrowIfCancellationRequested();
     if (_atemControl == null || !_atemControl.IsConnected)
@@ -3113,6 +3114,10 @@ internal async Task<HardwareCompletionResult> ExecuteSceneAtemProgramSwitchAsync
     {
         await _atemControl.SetProgramInputAsync(source, cancellationToken, timeout,
             "SceneTaskGraph", sceneId, requestId).ConfigureAwait(true);
+        if (postSwitchDelay.HasValue && postSwitchDelay.Value > TimeSpan.Zero)
+        {
+            await Task.Delay(postSwitchDelay.Value, cancellationToken).ConfigureAwait(true);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         return _atemControl.ReadProgramInput(source);
     }
@@ -3174,6 +3179,12 @@ internal async Task<PresetCompletionResult> AwaitScenePresetCompletionAsync(
 internal bool IsActivePtzPositionControlMode()
 {
     return _isPtzCameraMode && _canonPtzController != null;
+}
+
+internal int ResolvePositionPresetNumber(string positionName)
+{
+    if (_positionControl == null) throw new InvalidOperationException("PositionControl ist nicht initialisiert.");
+    return _positionControl.ResolvePresetNumber(positionName);
 }
 
 /// <summary>

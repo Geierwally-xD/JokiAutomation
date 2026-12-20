@@ -47,14 +47,34 @@ namespace JokiAutomation.Tests.Unit
             int videoCount = ((System.Collections.ICollection)scenePlanType.GetProperty("VideoCommands").GetValue(scenePlan)).Count;
             int positionCount = ((System.Collections.ICollection)scenePlanType.GetProperty("PositionCommands").GetValue(scenePlan)).Count;
             int uiCount = ((System.Collections.ICollection)scenePlanType.GetProperty("UiCommands").GetValue(scenePlan)).Count;
+            var taskCommands = (System.Collections.ICollection)scenePlanType.GetProperty("TaskCommands").GetValue(scenePlan);
             object executionMode = scenePlanType.GetProperty("ExecutionMode").GetValue(scenePlan);
 
             Assert.That(legacyCount, Is.EqualTo(0), $"{commandName}: LegacyCount must be 0.");
-            Assert.That(audioCount, Is.EqualTo(1), $"{commandName}: AudioCount must be 1.");
-            Assert.That(videoCount, Is.EqualTo(1), $"{commandName}: VideoCount must be 1.");
+            Assert.That(audioCount, Is.EqualTo(0), $"{commandName}: AudioCount must be 0.");
+            Assert.That(videoCount, Is.EqualTo(0), $"{commandName}: VideoCount must be 0.");
             Assert.That(positionCount, Is.EqualTo(0), $"{commandName}: PositionCount must be 0.");
             Assert.That(uiCount, Is.EqualTo(0), $"{commandName}: UiCount must be 0.");
-            Assert.That(executionMode.ToString(), Is.EqualTo("ParallelAudioVideo"), $"{commandName}: ExecutionMode must be ParallelAudioVideo.");
+            Assert.That(taskCommands.Count, Is.GreaterThanOrEqualTo(5), $"{commandName}: TaskGraph must contain audio and visual actions.");
+            Assert.That(executionMode.ToString(), Is.EqualTo("DependencyGraph"), $"{commandName}: ExecutionMode must be DependencyGraph.");
+
+            bool audioEnqueue = false;
+            bool audioCompletion = false;
+            bool pipAction = false;
+            bool atemAction = false;
+            foreach (object task in taskCommands)
+            {
+                Type taskType = task.GetType();
+                string action = taskType.GetProperty("TaskAction").GetValue(task).ToString();
+                audioEnqueue |= action == "AudioEnqueue";
+                audioCompletion |= action == "AudioCompletion";
+                pipAction |= action == "PictureInPicture";
+                atemAction |= action == "AtemProgramSwitch";
+            }
+            Assert.That(audioEnqueue, Is.True, $"{commandName}: AudioEnqueue action required.");
+            Assert.That(audioCompletion, Is.True, $"{commandName}: AudioCompletion action required.");
+            Assert.That(pipAction, Is.True, $"{commandName}: PiP graph action required.");
+            Assert.That(atemAction, Is.True, $"{commandName}: ATEM graph action required.");
         }
 
         [TestCase("Predigt")]

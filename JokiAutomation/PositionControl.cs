@@ -104,6 +104,18 @@ namespace JokiAutomation
         /// RasPi uses: 0=Altar, 1=Taufstein, 2=Kanzel, 3=Orgel, 4=Mittelgang, 5=Orgel2, 6=Mittelgang2, 7=Altarbild, 8=Liedtafel
         /// Canon PTZ uses: 1=Altar, 2=Taufstein, 3=Kanzel, 4=Orgel, 5=Mittelgang, 6=Orgel2, 7=Mittelgang2, 8=Altarbild, 9=Liedtafel
         /// </summary>
+        internal int ResolvePresetNumber(string positionName)
+        {
+            for (int i = 0; i < _PCForm.listBoxCamPosControl.Items.Count; i++)
+            {
+                if (string.Equals(positionName, _PCForm.listBoxCamPosControl.Items[i]?.ToString(), StringComparison.Ordinal))
+                {
+                    return MapRaspiPositionToCanonPreset(i);
+                }
+            }
+            throw new ArgumentException($"PositionControl: Position '{positionName}' nicht in ListBox gefunden", nameof(positionName));
+        }
+
         private int MapRaspiPositionToCanonPreset(int raspiPositionId)
         {
             // Canon PTZ verwendet 1-basierte Preset-Nummern

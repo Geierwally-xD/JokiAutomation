@@ -1081,7 +1081,7 @@ namespace JokiAutomation
                 {
                     HardwareCompletionResult result = await form.ExecuteSceneAtemProgramSwitchAsync(
                         (ATEMControl.VideoSource)command.TaskNumber, command.TaskTimeout, command.CancellationToken,
-                        command.SceneId.ToString("N"), ResolveExecutorRequestId(command)).ConfigureAwait(true);
+                        command.SceneId.ToString("N"), ResolveExecutorRequestId(command), command.TaskDelay).ConfigureAwait(true);
                     command.ExecutionResult = result;
                     return result.Success ? CommandExitCodes.Success : CommandExitCodes.CommandFailed;
                 }, ResolveExecutorRequestId(command), command.ExecutorSource, command.CancellationToken).ConfigureAwait(false);
@@ -1239,6 +1239,39 @@ namespace JokiAutomation
             };
         }
 
+        private static PipelineCommand CreateTaskGraphCommand(
+            Guid sceneId,
+            Guid requestId,
+            string externalRequestId,
+            string executorSource,
+            string commandId,
+            CommandPipeline pipeline,
+            SceneTaskAction action,
+            IReadOnlyList<string> arguments,
+            CancellationToken cancellationToken,
+            string taskValue = null,
+            int taskNumber = 0,
+            bool taskFlag = false,
+            TimeSpan? taskTimeout = null,
+            TimeSpan? taskDelay = null,
+            string taskTicketKey = null,
+            params string[] dependsOn)
+        {
+            PipelineCommand command = CreateLegacyPipelineCommand(
+                sceneId, requestId, externalRequestId, executorSource, pipeline,
+                commandId, arguments, cancellationToken);
+            command.CommandId = commandId;
+            command.DependsOn = dependsOn ?? Array.Empty<string>();
+            command.TaskAction = action;
+            command.TaskValue = taskValue;
+            command.TaskNumber = taskNumber;
+            command.TaskFlag = taskFlag;
+            command.TaskTimeout = taskTimeout;
+            command.TaskDelay = taskDelay;
+            command.TaskTicketKey = taskTicketKey;
+            return command;
+        }
+
         private static ScenePlan CreateLegacyScenePlan(Form1 form, SceneDispatchRequest request, CancellationToken cancellationToken)
         {
             Guid sceneId = Guid.NewGuid();
@@ -1257,48 +1290,94 @@ namespace JokiAutomation
             string normalizedCommandName = NormalizeSceneCommandName(resolvedCommandName);
             IReadOnlyList<string> dispatchArguments = request.Arguments ?? Array.Empty<string>();
 
-            // Phase 2C/2D/2E: "Predigt", "Gebet", "BandMulti", "LesungMulti" and "Text" are migrated
-            // out of LegacyCommands. Each is represented as exactly one AudioCommand + one VideoCommand
-            // (no LegacyCommands/PositionCommands/UiCommands), executed in parallel via
-            // ExecutionMode=ParallelAudioVideo. "Text" has no separate UI domain in production code (its
-            // DisablePictureInPicture/SwitchATEMInputAsync calls are pure ATEM hardware control, not
-            // WinForms UI), so no UiCommand is introduced for it (UiCount=0). All other commands remain
-            // explicit, not-yet-decomposed LegacyCommands as established in Phase 2B.
+            // AP4: migrated production scenes use the existing TaskGraph actions. Audio and visual
+            // work start independently; AudioCompletion remains a separate, ticket-bound dependent.
             if (MigratedSceneAudioProfiles.ContainsKey(normalizedCommandName))
             {
-                PipelineCommand audioCommand = CreateLegacyPipelineCommand(
-                    sceneId,
-                    requestId,
-                    originalExternalRequestId,
-                    request.Source,
-                    CommandPipeline.Audio,
-                    normalizedCommandName,
-                    dispatchArguments,
-                    cancellationToken);
+                string audioProfile;
+                switch (normalizedCommandName)
+                {
+                    case "Predigt": audioProfile = "Predigt"; break;
+                    case "Gebet": audioProfile = "Gottesdienst"; break;
+                    case "Band":
+                    case "BandMulti": audioProfile = "Band"; break;
+                    case "LesungMulti": audioProfile = "Predigt"; break;
+                    default: audioProfile = "Text"; break;
+                }
 
-                PipelineCommand videoCommand = CreateLegacyPipelineCommand(
-                    sceneId,
-                    requestId,
-                    originalExternalRequestId,
-                    request.Source,
-                    CommandPipeline.Video,
-                    normalizedCommandName,
-                    dispatchArguments,
-                    cancellationToken);
+                string ticketKey = "audio:" + sceneId.ToString("N");
+                var tasks = new List<PipelineCommand>();
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "audio-enqueue", CommandPipeline.Audio, SceneTaskAction.AudioEnqueue, dispatchArguments,
+                    cancellationToken, taskValue: audioProfile, taskTicketKey: ticketKey));
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "audio-completion", CommandPipeline.Audio, SceneTaskAction.AudioCompletion, dispatchArguments,
+                    cancellationToken, taskTicketKey: ticketKey, dependsOn: "audio-enqueue"));
+
+                if (string.Equals(normalizedCommandName, "Predigt", StringComparison.OrdinalIgnoreCase))
+                {
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "pip-off-start", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                        cancellationToken, taskFlag: false));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "atem-predigt", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
+                        cancellationToken, taskNumber: (int)ATEMControl.VideoSource.Input4, dependsOn: "pip-off-start"));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "pip-off-final", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                        cancellationToken, taskFlag: false, dependsOn: "atem-predigt"));
+                }
+                else if (string.Equals(normalizedCommandName, "Gebet", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(normalizedCommandName, "BandMulti", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(normalizedCommandName, "LesungMulti", StringComparison.OrdinalIgnoreCase))
+                {
+                    ATEMControl.VideoSource pipSource = ATEMControl.VideoSource.Input2;
+                    if (dispatchArguments.Count >= 3)
+                    {
+                        char pipCode = char.ToUpperInvariant(dispatchArguments[2].Trim()[0]);
+                        pipSource = pipCode == 'G' ? ATEMControl.VideoSource.Input2
+                            : pipCode == 'K' ? ATEMControl.VideoSource.Input4
+                            : pipCode == 'L' ? ATEMControl.VideoSource.Input1
+                            : pipCode == 'A' ? ATEMControl.VideoSource.Input3
+                            : ATEMControl.VideoSource.Input2;
+                    }
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "pip-off-start", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                        cancellationToken, taskFlag: false));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "atem-laptop", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
+                        cancellationToken, taskNumber: (int)ATEMControl.VideoSource.Input1,
+                        taskDelay: TimeSpan.FromMilliseconds(1000), dependsOn: "pip-off-start"));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "pip-on", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                        cancellationToken, taskFlag: true, taskNumber: (int)pipSource, dependsOn: "atem-laptop"));
+                }
+                else
+                {
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "pip-off-start", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                        cancellationToken, taskFlag: false));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "atem-laptop", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
+                        cancellationToken, taskNumber: (int)ATEMControl.VideoSource.Input1, dependsOn: "pip-off-start"));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "pip-off-final", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                        cancellationToken, taskFlag: false, dependsOn: "atem-laptop"));
+                }
 
                 LogData.LogLifecycle("DISPATCHER", "SCENE_PLAN_MAPPED",
-                    $"SceneId={sceneId} ExternalRequestId={originalExternalRequestId} InternalRequestId={requestId:N} ExternalRequestIdWasGuid={externalRequestIdWasGuid} Scene={normalizedCommandName} Pipeline={CommandPipeline.Audio}+{CommandPipeline.Video} Command={normalizedCommandName}");
+                    $"SceneId={sceneId} ExternalRequestId={originalExternalRequestId} InternalRequestId={requestId:N} ExternalRequestIdWasGuid={externalRequestIdWasGuid} Scene={normalizedCommandName} Pipeline=TaskGraph Tasks={tasks.Count} Command={normalizedCommandName}");
 
                 return new ScenePlan
                 {
                     SceneId = sceneId,
                     SceneName = normalizedCommandName,
-                    ExecutionMode = SceneExecutionMode.ParallelAudioVideo,
+                    ExecutionMode = SceneExecutionMode.DependencyGraph,
                     LegacyCommands = Array.Empty<PipelineCommand>(),
-                    AudioCommands = new[] { audioCommand },
-                    VideoCommands = new[] { videoCommand },
+                    AudioCommands = Array.Empty<PipelineCommand>(),
+                    VideoCommands = Array.Empty<PipelineCommand>(),
                     PositionCommands = Array.Empty<PipelineCommand>(),
-                    UiCommands = Array.Empty<PipelineCommand>()
+                    UiCommands = Array.Empty<PipelineCommand>(),
+                    TaskCommands = tasks
                 };
             }
 
@@ -1312,28 +1391,115 @@ namespace JokiAutomation
             if (string.Equals(normalizedCommandName, "PositionControl", StringComparison.OrdinalIgnoreCase)
                 && form.IsActivePtzPositionControlMode())
             {
-                PipelineCommand positionCommand = CreateLegacyPipelineCommand(
-                    sceneId,
-                    requestId,
-                    originalExternalRequestId,
-                    request.Source,
-                    CommandPipeline.Position,
-                    normalizedCommandName,
-                    dispatchArguments,
-                    cancellationToken);
+                string positionName = dispatchArguments.Count >= 4
+                    ? dispatchArguments[2]
+                    : dispatchArguments.Count >= 3
+                        ? dispatchArguments[1]
+                        : null;
+                string profileCode = dispatchArguments.Count >= 4
+                    ? dispatchArguments[3]
+                    : dispatchArguments.Count >= 3
+                        ? dispatchArguments[2]
+                        : null;
+                PositionControlProfileMapping profile;
+                if (!PositionControlProfileMapper.TryMap(profileCode, out profile)
+                    || string.IsNullOrWhiteSpace(positionName))
+                {
+                    PipelineCommand invalid = CreateLegacyPipelineCommand(
+                        sceneId, requestId, originalExternalRequestId, request.Source,
+                        CommandPipeline.Legacy, normalizedCommandName, dispatchArguments, cancellationToken);
+                    return new ScenePlan
+                    {
+                        SceneId = sceneId,
+                        SceneName = normalizedCommandName,
+                        LegacyCommands = new[] { invalid },
+                        AudioCommands = Array.Empty<PipelineCommand>(),
+                        VideoCommands = Array.Empty<PipelineCommand>(),
+                        PositionCommands = Array.Empty<PipelineCommand>(),
+                        UiCommands = Array.Empty<PipelineCommand>()
+                    };
+                }
+
+                int presetNumber;
+                try { presetNumber = form.ResolvePositionPresetNumber(positionName); }
+                catch (Exception)
+                {
+                    PipelineCommand invalid = CreateLegacyPipelineCommand(
+                        sceneId, requestId, originalExternalRequestId, request.Source,
+                        CommandPipeline.Legacy, normalizedCommandName, dispatchArguments, cancellationToken);
+                    return new ScenePlan
+                    {
+                        SceneId = sceneId,
+                        SceneName = normalizedCommandName,
+                        LegacyCommands = new[] { invalid },
+                        AudioCommands = Array.Empty<PipelineCommand>(),
+                        VideoCommands = Array.Empty<PipelineCommand>(),
+                        PositionCommands = Array.Empty<PipelineCommand>(),
+                        UiCommands = Array.Empty<PipelineCommand>()
+                    };
+                }
+
+                string audioProfile;
+                switch (profile.AudioCode)
+                {
+                    case 'D': audioProfile = "Diashow"; break;
+                    case 'G': audioProfile = "Gottesdienst"; break;
+                    case 'P': audioProfile = "Predigt"; break;
+                    case 'T': audioProfile = "Text"; break;
+                    case 'B': audioProfile = "Band"; break;
+                    default: audioProfile = null; break;
+                }
+
+                ATEMControl.VideoSource coverSource;
+                switch (profile.CameraCode)
+                {
+                    case 'G': coverSource = ATEMControl.VideoSource.Input2; break;
+                    case 'K': coverSource = ATEMControl.VideoSource.Input4; break;
+                    case 'L': coverSource = ATEMControl.VideoSource.Input1; break;
+                    default: coverSource = ATEMControl.VideoSource.Input3; break;
+                }
+
+                string ptzTicketKey = "ptz:" + sceneId.ToString("N");
+                var tasks = new List<PipelineCommand>();
+                if (!string.IsNullOrEmpty(audioProfile))
+                {
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "position-audio-enqueue", CommandPipeline.Audio, SceneTaskAction.AudioEnqueue, dispatchArguments,
+                        cancellationToken, taskValue: audioProfile, taskTicketKey: "audio-position:" + sceneId.ToString("N")));
+                    tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                        "position-audio-completion", CommandPipeline.Audio, SceneTaskAction.AudioCompletion, dispatchArguments,
+                        cancellationToken, taskTicketKey: "audio-position:" + sceneId.ToString("N"), dependsOn: "position-audio-enqueue"));
+                }
+
+                string coverDependency = tasks.Count > 0 ? "position-audio-completion" : null;
+                var coverDepends = coverDependency == null ? Array.Empty<string>() : new[] { coverDependency };
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "position-cover", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
+                    cancellationToken, taskNumber: (int)coverSource, dependsOn: coverDepends));
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "position-move", CommandPipeline.Position, SceneTaskAction.PtzPresetMove, dispatchArguments,
+                    cancellationToken, taskNumber: presetNumber, taskTicketKey: ptzTicketKey, dependsOn: "position-cover"));
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "position-complete", CommandPipeline.Position, SceneTaskAction.PtzCompletion, dispatchArguments,
+                    cancellationToken, taskTimeout: TimeSpan.FromSeconds(30), taskTicketKey: ptzTicketKey, dependsOn: "position-move"));
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "position-final", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
+                    cancellationToken, taskNumber: (int)ATEMControl.VideoSource.Input3, dependsOn: "position-complete"));
 
                 LogData.LogLifecycle("DISPATCHER", "SCENE_PLAN_MAPPED",
-                    $"SceneId={sceneId} ExternalRequestId={originalExternalRequestId} InternalRequestId={requestId:N} ExternalRequestIdWasGuid={externalRequestIdWasGuid} Scene={normalizedCommandName} Pipeline={CommandPipeline.Position} Command={normalizedCommandName}");
+                    $"SceneId={sceneId} ExternalRequestId={originalExternalRequestId} InternalRequestId={requestId:N} ExternalRequestIdWasGuid={externalRequestIdWasGuid} Scene={normalizedCommandName} Pipeline=TaskGraph Tasks={tasks.Count} Position={positionName} Profile={profileCode}");
 
                 return new ScenePlan
                 {
                     SceneId = sceneId,
                     SceneName = normalizedCommandName,
+                    ExecutionMode = SceneExecutionMode.DependencyGraph,
                     LegacyCommands = Array.Empty<PipelineCommand>(),
                     AudioCommands = Array.Empty<PipelineCommand>(),
                     VideoCommands = Array.Empty<PipelineCommand>(),
-                    PositionCommands = new[] { positionCommand },
-                    UiCommands = Array.Empty<PipelineCommand>()
+                    PositionCommands = Array.Empty<PipelineCommand>(),
+                    UiCommands = Array.Empty<PipelineCommand>(),
+                    TaskCommands = tasks
                 };
             }
 
@@ -3536,6 +3702,7 @@ namespace JokiAutomation
         public int TaskNumber { get; set; }
         public bool TaskFlag { get; set; }
         public TimeSpan? TaskTimeout { get; set; }
+        public TimeSpan? TaskDelay { get; set; }
         public string TaskTicketKey { get; set; }
         public SceneTaskTicket TaskTicket { get; set; }
         public object ExecutionResult { get; set; }
@@ -3560,6 +3727,7 @@ namespace JokiAutomation
                 TaskNumber = TaskNumber,
                 TaskFlag = TaskFlag,
                 TaskTimeout = TaskTimeout,
+                TaskDelay = TaskDelay,
                 TaskTicketKey = TaskTicketKey
             };
         }
