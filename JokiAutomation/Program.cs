@@ -3388,7 +3388,8 @@ namespace JokiAutomation
         Completed,
         Failed,
         Cancelled,
-        Superseded
+        Superseded,
+        SkippedDueToDependency
     }
 
     internal enum SceneExecutionState
@@ -3417,7 +3418,9 @@ namespace JokiAutomation
     internal enum SceneExecutionMode
     {
         Sequential,
-        ParallelAudioVideo
+        ParallelAudioVideo,
+        // AP2: explicit opt-in. Only ScenePlan.TaskCommands are executed, ordered by CommandId/DependsOn.
+        DependencyGraph
     }
 
     internal sealed class PipelineCommand
@@ -3438,6 +3441,10 @@ namespace JokiAutomation
         // Original request source label (CLI/PIPE/...) carried through to legacy executor/log lines so unifying
         // the dispatcher entry point does not relabel CLI-originated commands as "PIPE".
         public string ExecutorSource { get; set; }
+
+        // AP2: only evaluated for ScenePlans with ExecutionMode == DependencyGraph.
+        public string CommandId { get; set; }
+        public IReadOnlyList<string> DependsOn { get; set; } = Array.Empty<string>();
     }
 
     internal sealed class PipelineCommandResult
@@ -3468,6 +3475,8 @@ namespace JokiAutomation
         public IReadOnlyList<PipelineCommand> VideoCommands { get; set; } = Array.Empty<PipelineCommand>();
         public IReadOnlyList<PipelineCommand> PositionCommands { get; set; } = Array.Empty<PipelineCommand>();
         public IReadOnlyList<PipelineCommand> UiCommands { get; set; } = Array.Empty<PipelineCommand>();
+        // AP2: used only with ExecutionMode == DependencyGraph; each command's Pipeline selects the executor.
+        public IReadOnlyList<PipelineCommand> TaskCommands { get; set; } = Array.Empty<PipelineCommand>();
     }
 
     internal sealed class SceneDispatchRequest
@@ -3647,7 +3656,9 @@ namespace JokiAutomation
             int positionCount = scenePlan.PositionCommands?.Count ?? 0;
             int uiCount = scenePlan.UiCommands?.Count ?? 0;
 
-            context.InitializePending(legacyCount + audioCount + videoCount + positionCount + uiCount);
+            int taskCount = scenePlan.TaskCommands?.Count ?? 0;
+
+            context.InitializePending(legacyCount + audioCount + videoCount + positionCount + uiCount + taskCount);
 
             LogData.LogLifecycle(request.Source ?? "UNKNOWN", "SCENE_BEGIN",
                 $"SceneId={scenePlan.SceneId} ExternalRequestId={request.ExternalRequestId} Command={scenePlan.SceneName} WaitMode={request.WaitMode} Source={request.Source ?? "UNKNOWN"} CreatedAt={request.CreatedAt:O} PID={Process.GetCurrentProcess().Id} TID={Thread.CurrentThread.ManagedThreadId}");
@@ -3865,6 +3876,12 @@ namespace JokiAutomation
                 return;
             }
 
+            if (scenePlan.ExecutionMode == SceneExecutionMode.DependencyGraph)
+            {
+                await ExecuteTaskGraphAsync(scenePlan, context, source, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             await ExecuteCommandListAsync(scenePlan.LegacyCommands, _legacyExecutor, source, CommandPipeline.Legacy, context, cancellationToken).ConfigureAwait(false);
 
             if (scenePlan.ExecutionMode == SceneExecutionMode.ParallelAudioVideo)
@@ -3886,6 +3903,207 @@ namespace JokiAutomation
 
             await ExecuteCommandListAsync(scenePlan.PositionCommands, _positionExecutor, source, CommandPipeline.Position, context, cancellationToken).ConfigureAwait(false);
             await ExecuteCommandListAsync(scenePlan.UiCommands, _uiExecutor, source, CommandPipeline.Ui, context, cancellationToken).ConfigureAwait(false);
+        }
+
+        // AP2: validates a DependencyGraph plan. Returns null if valid, otherwise an error text.
+        // On success, 'ordered' contains the commands in topological order.
+        private static string ValidateTaskGraph(ScenePlan plan, out List<PipelineCommand> ordered)
+        {
+            ordered = new List<PipelineCommand>();
+            if ((plan.LegacyCommands?.Count ?? 0) + (plan.AudioCommands?.Count ?? 0) + (plan.VideoCommands?.Count ?? 0)
+                + (plan.PositionCommands?.Count ?? 0) + (plan.UiCommands?.Count ?? 0) > 0)
+            {
+                return "DependencyGraph plan must only use TaskCommands";
+            }
+
+            IReadOnlyList<PipelineCommand> commands = plan.TaskCommands ?? Array.Empty<PipelineCommand>();
+            var byId = new Dictionary<string, PipelineCommand>(StringComparer.Ordinal);
+            foreach (PipelineCommand command in commands)
+            {
+                if (command == null)
+                {
+                    return "Null command in plan";
+                }
+                if (string.IsNullOrWhiteSpace(command.CommandId))
+                {
+                    return "Command without CommandId";
+                }
+                if (!Enum.IsDefined(typeof(CommandPipeline), command.Pipeline))
+                {
+                    return $"Invalid command type for CommandId '{command.CommandId}'";
+                }
+                if (byId.ContainsKey(command.CommandId))
+                {
+                    return $"Duplicate CommandId '{command.CommandId}'";
+                }
+                byId[command.CommandId] = command;
+            }
+
+            var remaining = new Dictionary<string, int>(StringComparer.Ordinal);
+            var dependents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (PipelineCommand command in commands)
+            {
+                var distinct = new HashSet<string>(command.DependsOn ?? Array.Empty<string>(), StringComparer.Ordinal);
+                foreach (string dep in distinct)
+                {
+                    if (string.Equals(dep, command.CommandId, StringComparison.Ordinal))
+                    {
+                        return $"CommandId '{command.CommandId}' depends on itself";
+                    }
+                    if (dep == null || !byId.ContainsKey(dep))
+                    {
+                        return $"CommandId '{command.CommandId}' has missing dependency '{dep}'";
+                    }
+                    if (!dependents.TryGetValue(dep, out List<string> list))
+                    {
+                        list = new List<string>();
+                        dependents[dep] = list;
+                    }
+                    list.Add(command.CommandId);
+                }
+                remaining[command.CommandId] = distinct.Count;
+            }
+
+            var queue = new Queue<string>();
+            foreach (PipelineCommand command in commands)
+            {
+                if (remaining[command.CommandId] == 0)
+                {
+                    queue.Enqueue(command.CommandId);
+                }
+            }
+            while (queue.Count > 0)
+            {
+                string id = queue.Dequeue();
+                ordered.Add(byId[id]);
+                if (dependents.TryGetValue(id, out List<string> next))
+                {
+                    foreach (string child in next)
+                    {
+                        if (--remaining[child] == 0)
+                        {
+                            queue.Enqueue(child);
+                        }
+                    }
+                }
+            }
+
+            return ordered.Count == commands.Count ? null : "Circular dependency in plan";
+        }
+
+        private Func<PipelineCommand, Task<int>> GetExecutor(CommandPipeline pipeline)
+        {
+            switch (pipeline)
+            {
+                case CommandPipeline.Audio: return _audioExecutor;
+                case CommandPipeline.Video: return _videoExecutor;
+                case CommandPipeline.Position: return _positionExecutor;
+                case CommandPipeline.Ui: return _uiExecutor;
+                default: return _legacyExecutor;
+            }
+        }
+
+        private static PipelineCommandResult CreateNotRunResult(PipelineCommand command, PipelineCommandState state, int exitCode, string errorType, string errorMessage)
+        {
+            return new PipelineCommandResult
+            {
+                RequestId = command.RequestId,
+                SceneId = command.SceneId,
+                Pipeline = command.Pipeline,
+                State = state,
+                ExitCode = exitCode,
+                ErrorType = errorType,
+                ErrorMessage = errorMessage
+            };
+        }
+
+        private async Task ExecuteTaskGraphAsync(
+            ScenePlan scenePlan,
+            SceneExecutionContext context,
+            string source,
+            CancellationToken cancellationToken)
+        {
+            string error = ValidateTaskGraph(scenePlan, out List<PipelineCommand> ordered);
+            if (error != null)
+            {
+                LogData.LogLifecycle("DISPATCHER", "SCENE_PLAN_INVALID",
+                    $"SceneId={scenePlan.SceneId} Scene={scenePlan.SceneName} Error={SingleInstanceCommandProtocol.Escape(error)}");
+
+                var all = new List<PipelineCommand>();
+                foreach (IReadOnlyList<PipelineCommand> list in new[] { scenePlan.LegacyCommands, scenePlan.AudioCommands, scenePlan.VideoCommands, scenePlan.PositionCommands, scenePlan.UiCommands, scenePlan.TaskCommands })
+                {
+                    if (list != null)
+                    {
+                        all.AddRange(list);
+                    }
+                }
+                foreach (PipelineCommand command in all)
+                {
+                    context.AddResult(CreateNotRunResult(command ?? new PipelineCommand(), PipelineCommandState.Failed,
+                        CommandExitCodes.InvalidArguments, "ScenePlanValidation", error));
+                }
+                return;
+            }
+
+            var tasks = new Dictionary<string, Task<PipelineCommandResult>>(StringComparer.Ordinal);
+            foreach (PipelineCommand command in ordered)
+            {
+                var deps = new List<Task<PipelineCommandResult>>();
+                foreach (string dep in new HashSet<string>(command.DependsOn ?? Array.Empty<string>(), StringComparer.Ordinal))
+                {
+                    deps.Add(tasks[dep]);
+                }
+                tasks[command.CommandId] = RunGraphNodeAsync(command, deps, source, context, cancellationToken);
+            }
+
+            await Task.WhenAll(tasks.Values).ConfigureAwait(false);
+        }
+
+        private async Task<PipelineCommandResult> RunGraphNodeAsync(
+            PipelineCommand command,
+            List<Task<PipelineCommandResult>> dependencies,
+            string source,
+            SceneExecutionContext context,
+            CancellationToken cancellationToken)
+        {
+            PipelineCommandResult result;
+            try
+            {
+                PipelineCommandResult[] depResults = await Task.WhenAll(dependencies).ConfigureAwait(false);
+                PipelineCommandResult blocking = Array.Find(depResults, r => r.State != PipelineCommandState.Completed);
+
+                if (blocking != null)
+                {
+                    result = CreateNotRunResult(command, PipelineCommandState.SkippedDueToDependency,
+                        blocking.State == PipelineCommandState.Cancelled ? CommandExitCodes.CommandCanceled : CommandExitCodes.CommandFailed,
+                        "DependencyFailed", "Skipped because a dependency did not complete successfully");
+                }
+                else if (cancellationToken.IsCancellationRequested)
+                {
+                    result = CreateNotRunResult(command, PipelineCommandState.Cancelled, CommandExitCodes.CommandCanceled,
+                        nameof(OperationCanceledException), "Command not started: cancellation requested");
+                }
+                else if (command.Pipeline == CommandPipeline.Position)
+                {
+                    result = await EnqueueAndWaitPositionCommandAsync(command, source, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    result = await ExecuteSingleCommandAsync(command, GetExecutor(command.Pipeline), source, command.Pipeline, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                result = CreateNotRunResult(command, PipelineCommandState.Cancelled, CommandExitCodes.CommandCanceled,
+                    nameof(OperationCanceledException), "Command cancelled");
+            }
+            catch (Exception ex)
+            {
+                result = CreateNotRunResult(command, PipelineCommandState.Failed, CommandExitCodes.CommandFailed, ex.GetType().Name, ex.Message);
+            }
+
+            context.AddResult(result);
+            return result;
         }
 
         private async Task ExecuteCommandListAsync(
