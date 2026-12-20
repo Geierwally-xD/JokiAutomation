@@ -11,11 +11,51 @@ using System.Threading.Tasks;
 
 namespace CanonRemoteControl
 {
+    public enum PresetMovementStatus
+    {
+        Unknown,
+        Stopped,
+        Moving
+    }
+
+    public enum PresetCompletionOutcome
+    {
+        Completed,
+        MovementNotObserved,
+        CommunicationError,
+        TimedOut,
+        Cancelled,
+        RecallRejected
+    }
+
+    public sealed class PresetStatusResult
+    {
+        public PresetMovementStatus Status { get; set; }
+        public bool IsValid { get; set; }
+        public string Error { get; set; }
+        public Exception Exception { get; set; }
+    }
+
+    public sealed class PresetCompletionResult
+    {
+        public bool CommandAccepted { get; set; }
+        public bool MovementObserved { get; set; }
+        public bool MovementStopped { get; set; }
+        public bool TargetReached { get; set; }
+        public bool TimedOut { get; set; }
+        public bool Cancelled { get; set; }
+        public PresetCompletionOutcome Outcome { get; set; }
+        public string Error { get; set; }
+        public Exception Exception { get; set; }
+        public PresetStatusResult LastStatus { get; set; }
+    }
+
     public sealed class XcCanonPtzController : ICanonPtzController, IDisposable
     {
         private readonly CameraConfig _config;
         private readonly HttpClient _httpClient;
         private readonly string _baseUrl;
+        private readonly Func<string, CancellationToken, Task<PresetStatusResult>> _presetStatusProvider;
         private readonly IAutoTrackingService _autoTrackingService;
         private string _sessionId;
         private int _reconnectAttempts = 0;
@@ -107,12 +147,21 @@ namespace CanonRemoteControl
         }
 
         public XcCanonPtzController(CameraConfig config)
+            : this(config, null, null)
+        {
+        }
+
+        internal XcCanonPtzController(
+            CameraConfig config,
+            HttpMessageHandler httpMessageHandler,
+            Func<string, CancellationToken, Task<PresetStatusResult>> presetStatusProvider = null)
         {
             DebugLog("Constructor called");
-            
-            _config = config ?? throw new ArgumentNullException(nameof(config));
 
-            var handler = new HttpClientHandler
+            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _presetStatusProvider = presetStatusProvider;
+
+            var handler = httpMessageHandler ?? new HttpClientHandler
             {
                 ServerCertificateCustomValidationCallback = (sender, cert, chain, sslPolicyErrors) => true
             };
@@ -938,6 +987,214 @@ namespace CanonRemoteControl
             {
                 return null;
             }
+        }
+
+        public async Task<PresetStatusResult> GetPresetStatusAsync(CancellationToken cancellationToken = default)
+        {
+            if (_presetStatusProvider != null)
+            {
+                try
+                {
+                    return await _presetStatusProvider("info.cgi?item=p.status", cancellationToken);
+                }
+                catch (OperationCanceledException ex)
+                {
+                    return new PresetStatusResult
+                    {
+                        Status = PresetMovementStatus.Unknown,
+                        Error = "Statusabfrage abgebrochen",
+                        Exception = ex
+                    };
+                }
+                catch (Exception ex)
+                {
+                    return new PresetStatusResult
+                    {
+                        Status = PresetMovementStatus.Unknown,
+                        Error = "Kommunikationsfehler bei p.status",
+                        Exception = ex
+                    };
+                }
+            }
+
+            try
+            {
+                string url = $"{_baseUrl}/-wvhttp-01-/info.cgi?item=p.status";
+                using (HttpResponseMessage response = await _httpClient.GetAsync(url, cancellationToken))
+                {
+                    string body = await response.Content.ReadAsStringAsync();
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return new PresetStatusResult
+                        {
+                            Status = PresetMovementStatus.Unknown,
+                            Error = $"HTTP {(int)response.StatusCode}"
+                        };
+                    }
+
+                    var values = ParseXcKeyValueResponse(body);
+                    if (!values.TryGetValue("p.status", out string value))
+                    {
+                        return new PresetStatusResult
+                        {
+                            Status = PresetMovementStatus.Unknown,
+                            Error = "p.status fehlt in der XC-Antwort"
+                        };
+                    }
+
+                    if (value == "0")
+                    {
+                        return new PresetStatusResult { Status = PresetMovementStatus.Stopped, IsValid = true };
+                    }
+
+                    if (value == "1")
+                    {
+                        return new PresetStatusResult { Status = PresetMovementStatus.Moving, IsValid = true };
+                    }
+
+                    return new PresetStatusResult
+                    {
+                        Status = PresetMovementStatus.Unknown,
+                        Error = $"Unbekannter p.status-Wert: {value}"
+                    };
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                return new PresetStatusResult
+                {
+                    Status = PresetMovementStatus.Unknown,
+                    Error = "Statusabfrage abgebrochen",
+                    Exception = ex
+                };
+            }
+            catch (Exception ex)
+            {
+                return new PresetStatusResult
+                {
+                    Status = PresetMovementStatus.Unknown,
+                    Error = "Kommunikationsfehler bei p.status",
+                    Exception = ex
+                };
+            }
+        }
+
+        public async Task<PresetCompletionResult> AwaitPresetCompletionAsync(
+            CommandResult recallResult,
+            TimeSpan timeout,
+            TimeSpan? pollingInterval = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (recallResult == null || !recallResult.Success)
+            {
+                return new PresetCompletionResult
+                {
+                    Outcome = PresetCompletionOutcome.RecallRejected,
+                    Error = recallResult?.Message ?? "Preset-Recall-Ergebnis fehlt"
+                };
+            }
+
+            TimeSpan interval = pollingInterval ?? TimeSpan.FromMilliseconds(250);
+            if (timeout <= TimeSpan.Zero || interval < TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(timeout <= TimeSpan.Zero ? nameof(timeout) : nameof(pollingInterval));
+            }
+
+            bool movementObserved = false;
+            PresetStatusResult lastStatus = null;
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+            while (stopwatch.Elapsed < timeout)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new PresetCompletionResult
+                    {
+                        CommandAccepted = true,
+                        MovementObserved = movementObserved,
+                        Outcome = PresetCompletionOutcome.Cancelled,
+                        Cancelled = true,
+                        Error = "Preset-Completion abgebrochen",
+                        LastStatus = lastStatus
+                    };
+                }
+
+                lastStatus = await GetPresetStatusAsync(cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new PresetCompletionResult
+                    {
+                        CommandAccepted = true,
+                        MovementObserved = movementObserved,
+                        Outcome = PresetCompletionOutcome.Cancelled,
+                        Cancelled = true,
+                        Error = "Preset-Completion abgebrochen",
+                        LastStatus = lastStatus
+                    };
+                }
+
+                if (lastStatus == null || !lastStatus.IsValid)
+                {
+                    return new PresetCompletionResult
+                    {
+                        CommandAccepted = true,
+                        MovementObserved = movementObserved,
+                        Outcome = PresetCompletionOutcome.CommunicationError,
+                        Error = lastStatus?.Error ?? "Ungültige p.status-Antwort",
+                        Exception = lastStatus?.Exception,
+                        LastStatus = lastStatus
+                    };
+                }
+
+                if (lastStatus.Status == PresetMovementStatus.Moving)
+                {
+                    movementObserved = true;
+                }
+                else if (lastStatus.Status == PresetMovementStatus.Stopped && movementObserved)
+                {
+                    return new PresetCompletionResult
+                    {
+                        CommandAccepted = true,
+                        MovementObserved = true,
+                        MovementStopped = true,
+                        TargetReached = false,
+                        Outcome = PresetCompletionOutcome.Completed,
+                        LastStatus = lastStatus
+                    };
+                }
+
+                TimeSpan remaining = timeout - stopwatch.Elapsed;
+                if (remaining > TimeSpan.Zero)
+                {
+                    try
+                    {
+                        await Task.Delay(interval < remaining ? interval : remaining, cancellationToken);
+                    }
+                    catch (OperationCanceledException ex)
+                    {
+                        return new PresetCompletionResult
+                        {
+                            CommandAccepted = true,
+                            MovementObserved = movementObserved,
+                            Cancelled = true,
+                            Outcome = PresetCompletionOutcome.Cancelled,
+                            Error = "Preset-Completion abgebrochen",
+                            Exception = ex,
+                            LastStatus = lastStatus
+                        };
+                    }
+                }
+            }
+
+            return new PresetCompletionResult
+            {
+                CommandAccepted = true,
+                MovementObserved = movementObserved,
+                TimedOut = true,
+                Outcome = movementObserved ? PresetCompletionOutcome.TimedOut : PresetCompletionOutcome.MovementNotObserved,
+                Error = movementObserved ? "Timeout beim Warten auf Bewegungsende" : "Keine Preset-Bewegung beobachtet; Status 0 allein bestätigt kein Completion",
+                LastStatus = lastStatus
+            };
         }
 
         /// <summary>

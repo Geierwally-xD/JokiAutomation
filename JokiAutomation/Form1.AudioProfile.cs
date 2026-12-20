@@ -7,8 +7,53 @@ using System.Windows.Forms;
 
 namespace JokiAutomation
 {
+    internal sealed class HardwareCompletionResult
+    {
+        public bool CommandAccepted { get; set; }
+        public bool ExecutionCompleted { get; set; }
+        public bool SshCommandSucceeded { get; set; }
+        public bool HardwareStateConfirmed { get; set; }
+        public bool Success { get; set; }
+        public bool TimedOut { get; set; }
+        public bool Cancelled { get; set; }
+        public string Error { get; set; }
+        public Exception Exception { get; set; }
+    }
+
     public partial class Form1
     {
+        internal static HardwareCompletionResult AudioEnqueuedResult()
+        {
+            return new HardwareCompletionResult { CommandAccepted = true };
+        }
+
+        internal static HardwareCompletionResult AudioEnqueueFailedResult(Exception exception)
+        {
+            return new HardwareCompletionResult { Error = exception?.Message, Exception = exception };
+        }
+
+        internal static HardwareCompletionResult AudioExecutionCompletedResult()
+        {
+            return new HardwareCompletionResult
+            {
+                CommandAccepted = true,
+                ExecutionCompleted = true,
+                SshCommandSucceeded = true,
+                HardwareStateConfirmed = false,
+                Success = true
+            };
+        }
+
+        internal static HardwareCompletionResult AudioExecutionFailedResult(Exception exception)
+        {
+            return new HardwareCompletionResult
+            {
+                CommandAccepted = true,
+                Error = exception?.Message,
+                Exception = exception
+            };
+        }
+
         internal const int PredigtProfileIndex = 2;
         internal const int PredigtCommandId = 114;
 

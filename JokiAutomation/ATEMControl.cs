@@ -1,5 +1,6 @@
 ﻿using BMDSwitcherAPI;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -10,6 +11,37 @@ namespace JokiAutomation
 {
     internal class ATEMControl : IDisposable
     {
+        internal sealed class ReadbackResult<T>
+        {
+            public bool ReadSucceeded { get; set; }
+            public bool MatchesExpected { get; set; }
+            public T ActualValue { get; set; }
+            public Exception Exception { get; set; }
+            public string Error => Exception?.Message;
+        }
+
+        internal static ReadbackResult<T> CompareReadback<T>(
+            T expected,
+            Func<T> readValue,
+            Action verifyOwnerThread)
+        {
+            try
+            {
+                verifyOwnerThread?.Invoke();
+                T actual = readValue();
+                return new ReadbackResult<T>
+                {
+                    ReadSucceeded = true,
+                    MatchesExpected = EqualityComparer<T>.Default.Equals(actual, expected),
+                    ActualValue = actual
+                };
+            }
+            catch (Exception ex)
+            {
+                return new ReadbackResult<T> { Exception = ex };
+            }
+        }
+
         // ── Transition serialisation ──────────────────────────────────────────
         /// <summary>
         /// Ensures only one ATEM transition runs at a time.
@@ -178,6 +210,76 @@ namespace JokiAutomation
             if (_mixEffectBlock != null) { Marshal.ReleaseComObject(_mixEffectBlock); _mixEffectBlock = null; }
             if (_switcher != null) { Marshal.ReleaseComObject(_switcher); _switcher = null; }
             _isConnected = false;
+        }
+
+        internal HardwareCompletionResult ReadProgramInput(VideoSource expectedInput)
+        {
+            try
+            {
+                ValidateConnection();
+                ReadbackResult<long> readback = CompareReadback(
+                    (long)expectedInput,
+                    () =>
+                    {
+                        long currentInput;
+                        _mixEffectBlock.GetProgramInput(out currentInput);
+                        return currentInput;
+                    },
+                    () => EnsureComOwnerThread("ReadProgramInput"));
+                return new HardwareCompletionResult
+                {
+                    ExecutionCompleted = readback.ReadSucceeded,
+                    HardwareStateConfirmed = readback.ReadSucceeded,
+                    Success = readback.ReadSucceeded && readback.MatchesExpected,
+                    Error = readback.ReadSucceeded && !readback.MatchesExpected
+                        ? $"Program input mismatch: expected {(long)expectedInput}, actual {readback.ActualValue}"
+                        : readback.Error,
+                    Exception = readback.Exception
+                };
+            }
+            catch (Exception ex)
+            {
+                return new HardwareCompletionResult { Error = ex.Message, Exception = ex };
+            }
+        }
+
+        internal HardwareCompletionResult ReadPictureInPicture(bool expectedActive)
+        {
+            try
+            {
+                ValidateConnection();
+                EnsureComOwnerThread("ReadPictureInPicture");
+                IBMDSwitcherKey key = GetUpstreamKey(0);
+                if (key == null)
+                {
+                    throw new InvalidOperationException("Upstream Key 0 nicht verfügbar");
+                }
+
+                ReadbackResult<int> readback = CompareReadback(
+                    expectedActive ? 1 : 0,
+                    () =>
+                    {
+                        int onAir;
+                        key.GetOnAir(out onAir);
+                        return onAir;
+                    },
+                    () => EnsureComOwnerThread("ReadPictureInPicture"));
+                bool active = readback.ActualValue == 1;
+                return new HardwareCompletionResult
+                {
+                    ExecutionCompleted = readback.ReadSucceeded,
+                    HardwareStateConfirmed = readback.ReadSucceeded,
+                    Success = readback.ReadSucceeded && readback.MatchesExpected,
+                    Error = readback.ReadSucceeded && !readback.MatchesExpected
+                        ? $"PiP state mismatch: expected {expectedActive}, actual {active}"
+                        : readback.Error,
+                    Exception = readback.Exception
+                };
+            }
+            catch (Exception ex)
+            {
+                return new HardwareCompletionResult { Error = ex.Message, Exception = ex };
+            }
         }
 
         public void SetProgramInput(VideoSource source)
