@@ -947,31 +947,10 @@ namespace JokiAutomation
                         break;
 
                     case "Altar":
-                        _logDat?.sendInfoMessage("JokiAutomation\nFühre 'Altar' Kommando aus...");
-                        await DisablePictureInPictureAsync();
-                        _logDat?.sendInfoMessage("JokiAutomation\n[VISUAL_PIPE] Diashow/PiP sofort ausblenden (Altar)");
-
-                        if (!await QueueAudioProfileByNameAsync("Gottesdienst"))
+                        exitCode = await ExecuteAltarSceneAsync();
+                        if (exitCode != CommandExitCodes.Success)
                         {
-                            _logDat?.sendInfoMessage(
-                                "JokiAutomation\nKommando 'Altar' abgebrochen: Tonprofil konnte nicht gesetzt werden.");
-
-                            exitCode = CommandExitCodes.CommandFailed;
                             return exitCode;
-                        }
-
-                        _logDat?.sendInfoMessage("JokiAutomation\n[PIPE_PARALLEL] VisualStart RequestId='" + _activeCommandRequestId.Value + "' Command='Altar'");
-                        await SwitchATEMInputAsync(ATEMInput.CanonPtzMain);
-                        await DisablePictureInPictureAsync();
-                        _logDat?.sendInfoMessage("JokiAutomation\n[PIPE_PARALLEL] VisualCompleted RequestId='" + _activeCommandRequestId.Value + "' Command='Altar' Stage='ATEMSwitch'");
-                        // Kamera-Positionierung abhängig vom Modus:
-                        // PTZ_CAM=true: Canon PTZ bewegt Kamera | PTZ_CAM=false: RasPi Motor bewegt Kamera
-                        // IR-Sequenz wird IMMER über RasPi ausgeführt (Beamer, andere Geräte)
-                        if (_isPtzCameraMode && _canonPtzController != null)
-                        {
-                            _logDat?.sendInfoMessage("JokiAutomation\nPTZ-Modus: Rufe ExecuteCanonSceneAsync auf...");
-                            await ExecuteCanonSceneAsync("Altar", 1, ATEMInput.CanonPtzMain);
-                            _logDat?.sendInfoMessage("JokiAutomation\nExecuteCanonSceneAsync abgeschlossen");
                         }
                         break;
 
@@ -1412,6 +1391,37 @@ namespace JokiAutomation
                 _logDat?.sendInfoMessage($"JokiAutomation\n<<< Kommando '{cmd}' beendet\n");
                 _currentCommand = string.Empty;
             }
+        }
+
+        private async Task<int> ExecuteAltarSceneAsync()
+        {
+            _logDat?.sendInfoMessage("JokiAutomation\nFühre 'Altar' Kommando aus...");
+            await DisablePictureInPictureAsync();
+            _logDat?.sendInfoMessage("JokiAutomation\n[VISUAL_PIPE] Diashow/PiP sofort ausblenden (Altar)");
+
+            if (!await QueueAudioProfileByNameAsync("Gottesdienst"))
+            {
+                _logDat?.sendInfoMessage(
+                    "JokiAutomation\nKommando 'Altar' abgebrochen: Tonprofil konnte nicht gesetzt werden.");
+
+                return CommandExitCodes.CommandFailed;
+            }
+
+            _logDat?.sendInfoMessage("JokiAutomation\n[PIPE_PARALLEL] VisualStart RequestId='" + _activeCommandRequestId.Value + "' Command='Altar'");
+            await SwitchATEMInputAsync(ATEMInput.CanonPtzMain);
+            await DisablePictureInPictureAsync();
+            _logDat?.sendInfoMessage("JokiAutomation\n[PIPE_PARALLEL] VisualCompleted RequestId='" + _activeCommandRequestId.Value + "' Command='Altar' Stage='ATEMSwitch'");
+            // Kamera-Positionierung abhängig vom Modus:
+            // PTZ_CAM=true: Canon PTZ bewegt Kamera | PTZ_CAM=false: RasPi Motor bewegt Kamera
+            // IR-Sequenz wird IMMER über RasPi ausgeführt (Beamer, andere Geräte)
+            if (_isPtzCameraMode && _canonPtzController != null)
+            {
+                _logDat?.sendInfoMessage("JokiAutomation\nPTZ-Modus: Rufe ExecuteCanonSceneAsync auf...");
+                await ExecuteCanonSceneAsync("Altar", 1, ATEMInput.CanonPtzMain);
+                _logDat?.sendInfoMessage("JokiAutomation\nExecuteCanonSceneAsync abgeschlossen");
+            }
+
+            return CommandExitCodes.Success;
         }
 
         /// <summary>
