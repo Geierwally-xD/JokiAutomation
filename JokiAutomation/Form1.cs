@@ -3156,7 +3156,7 @@ internal async Task<PresetCompletionResult> AwaitScenePresetCompletionAsync(
     CancellationToken cancellationToken)
 {
     if (ticket == null) throw new ArgumentNullException(nameof(ticket));
-    CommandResult recall = await ticket.PtzRecall.Task.ConfigureAwait(false);
+    CommandResult recall = await AwaitPtzRecallWithTimeoutAsync(ticket, timeout, cancellationToken).ConfigureAwait(false);
     if (!( _canonPtzController is XcCanonPtzController xcController))
     {
         return new PresetCompletionResult
@@ -3168,6 +3168,27 @@ internal async Task<PresetCompletionResult> AwaitScenePresetCompletionAsync(
     }
 
     return await xcController.AwaitPresetCompletionAsync(recall, timeout, cancellationToken: cancellationToken).ConfigureAwait(false);
+}
+
+private static async Task<CommandResult> AwaitPtzRecallWithTimeoutAsync(
+    SceneTaskTicket ticket,
+    TimeSpan timeout,
+    CancellationToken cancellationToken)
+{
+    if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+    cancellationToken.ThrowIfCancellationRequested();
+
+    Task<CommandResult> recallTask = ticket.PtzRecall.Task;
+    Task timeoutTask = Task.Delay(timeout);
+    Task cancellationTask = Task.Delay(Timeout.Infinite, cancellationToken);
+    Task completed = await Task.WhenAny(recallTask, timeoutTask, cancellationTask).ConfigureAwait(false);
+    if (completed == recallTask)
+    {
+        return await recallTask.ConfigureAwait(false);
+    }
+
+    cancellationToken.ThrowIfCancellationRequested();
+    throw new TimeoutException("PTZ recall ticket was not published within the configured timeout.");
 }
 
 /// <summary>

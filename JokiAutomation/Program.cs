@@ -1030,7 +1030,10 @@ namespace JokiAutomation
             {
                 try
                 {
-                    await form.AwaitSceneAudioCompletionAsync(command.TaskTicket).ConfigureAwait(false);
+                    await form.AwaitSceneAudioCompletionAsync(
+                        command.TaskTicket,
+                        command.TaskTimeout ?? TimeSpan.FromSeconds(30),
+                        command.CancellationToken).ConfigureAwait(false);
                     command.ExecutionResult = Form1.AudioExecutionCompletedResult();
                     return CommandExitCodes.Success;
                 }

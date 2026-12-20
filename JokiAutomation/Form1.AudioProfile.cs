@@ -534,7 +534,7 @@ namespace JokiAutomation
 
                 cancellationToken.ThrowIfCancellationRequested();
                 DateTime queuedAtUtc = DateTime.UtcNow;
-                Task completionTask = QueueAudioProfileDispatch(commandID, requestedName, source, effectiveDelay, _activeCommandRequestId.Value, queuedAtUtc);
+                Task completionTask = QueueAudioProfileDispatch(commandID, requestedName, source, effectiveDelay, _activeCommandRequestId.Value, queuedAtUtc, cancellationToken);
                 if (sceneTaskTicket == null)
                 {
                     _pendingAudioCompletionTask = completionTask;
@@ -615,7 +615,8 @@ namespace JokiAutomation
             string source,
             TimeSpan postSendDelay,
             string requestId,
-            DateTime queuedAtUtc)
+            DateTime queuedAtUtc,
+            CancellationToken cancellationToken)
         {
             var segmentCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -625,11 +626,12 @@ namespace JokiAutomation
                 {
                     try
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         _logDat?.sendInfoMessage(
                             $"JokiAutomation\n[PIPE_PARALLEL] AudioBackgroundStart RequestId='{requestId}' Profile='{requestedName}' CommandId={commandID} DelaySinceQueueMs={(int)(DateTime.UtcNow - queuedAtUtc).TotalMilliseconds}");
 
-                        await _audioMix.ExecuteAudioAsync(commandID, CancellationToken.None);
-                        await Task.Delay(postSendDelay, CancellationToken.None);
+                        await _audioMix.ExecuteAudioAsync(commandID, cancellationToken);
+                        await Task.Delay(postSendDelay, cancellationToken);
                         _logDat?.sendInfoMessage(
                             $"JokiAutomation\n[AUDIO_PROFILE_COMPLETED] Profile=\"{requestedName}\" Source=\"{source}\" RequestId='{requestId}' Result=\"SuccessBackground\"");
                         _logDat?.sendInfoMessage(
@@ -709,11 +711,46 @@ namespace JokiAutomation
             return ApplyAudioProfileByNameAsync(profileName, postSendDelay: null, cancellationToken, waitForCompletion: false, sceneTaskTicket: ticket);
         }
 
-        internal async Task AwaitSceneAudioCompletionAsync(SceneTaskTicket ticket)
+        internal async Task AwaitSceneAudioCompletionAsync(
+            SceneTaskTicket ticket,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
         {
             if (ticket == null) throw new ArgumentNullException(nameof(ticket));
-            Task completion = await ticket.AudioCompletion.Task.ConfigureAwait(false);
-            await completion.ConfigureAwait(false);
+            Task completion = await AwaitWithTimeoutAndCancellation(ticket.AudioCompletion.Task, timeout, cancellationToken).ConfigureAwait(false);
+            await AwaitWithTimeoutAndCancellation(completion, timeout, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<T> AwaitWithTimeoutAndCancellation<T>(
+            Task<T> task,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            if (task == null) throw new ArgumentNullException(nameof(task));
+            await AwaitWithTimeoutAndCancellation((Task)task, timeout, cancellationToken).ConfigureAwait(false);
+            return await task.ConfigureAwait(false);
+        }
+
+        private static async Task AwaitWithTimeoutAndCancellation(
+            Task task,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            if (task == null) throw new ArgumentNullException(nameof(task));
+            if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+
+            cancellationToken.ThrowIfCancellationRequested();
+            Task timeoutTask = Task.Delay(timeout);
+            Task cancellationTask = Task.Delay(Timeout.Infinite, cancellationToken);
+            Task completed = await Task.WhenAny(task, timeoutTask, cancellationTask).ConfigureAwait(false);
+            if (completed == task)
+            {
+                await task.ConfigureAwait(false);
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new TimeoutException("Audio completion did not finish within the configured timeout.");
         }
     }
 }

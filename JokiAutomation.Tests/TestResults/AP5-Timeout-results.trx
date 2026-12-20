@@ -1,0 +1,99 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="aca1ea16-4736-4c1b-8bc1-4a72647f98a1" name="advore0@DINM5CG41645RV 2026-12-20 18:19:46" runUser="AD001\advore0" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-20T18:19:46.2207139+01:00" queuing="2026-12-20T18:19:46.2207143+01:00" start="2026-12-20T18:19:42.1964337+01:00" finish="2026-12-20T18:19:46.2287658+01:00" />
+  <TestSettings name="default" id="7a39df2c-a2d3-41aa-88b7-a4e4717362e5">
+    <Deployment runDeploymentRoot="advore0_DINM5CG41645RV_2026-12-20_18_19_46" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="ffe5908e-d97b-4cdc-a225-c8d29c1db00a" testId="ef0e0e94-0023-ea5d-0dd2-86b8d6f13be2" testName="AudioTicketWaitCancellation_ThrowsOperationCanceledException" computerName="DINM5CG41645RV" duration="00:00:00.0320000" startTime="2026-12-20T18:19:45.9444267+01:00" endTime="2026-12-20T18:19:45.9760889+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ffe5908e-d97b-4cdc-a225-c8d29c1db00a" />
+    <UnitTestResult executionId="678415a4-91b1-467c-bb82-c33b810ebeba" testId="40972a03-459e-f6d9-79c4-7e7a3533ae65" testName="PtzLateRecallPublication_DoesNotTurnTimedOutWaitIntoSuccess" computerName="DINM5CG41645RV" duration="00:00:00.0470000" startTime="2026-12-20T18:19:45.9760889+01:00" endTime="2026-12-20T18:19:46.0236983+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="678415a4-91b1-467c-bb82-c33b810ebeba" />
+    <UnitTestResult executionId="f2d3a0af-b987-4f62-9073-fe1b8ac1f8f0" testId="57a0efbf-3ab4-e5b7-e1e6-976bec433d1b" testName="AudioTicketNotPublished_ThrowsTimeoutException" computerName="DINM5CG41645RV" duration="00:00:00.0470000" startTime="2026-12-20T18:19:45.8967712+01:00" endTime="2026-12-20T18:19:45.9444267+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f2d3a0af-b987-4f62-9073-fe1b8ac1f8f0" />
+    <UnitTestResult executionId="c8c2237e-e60b-4e8a-af20-01437c169653" testId="2045ff6d-3597-983f-7102-61ff4783ab9c" testName="AudioCompletionWaitCancellation_ThrowsOperationCanceledException" computerName="DINM5CG41645RV" duration="00:00:00.0530000" startTime="2026-12-20T18:19:45.7395059+01:00" endTime="2026-12-20T18:19:45.7849694+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c8c2237e-e60b-4e8a-af20-01437c169653" />
+    <UnitTestResult executionId="91fbb181-390a-4d87-831b-a45e1d6baad5" testId="fff0f5a9-7953-7ba5-8838-5af605bff6c4" testName="PtzRecallTicketWaitCancellation_ThrowsOperationCanceledException" computerName="DINM5CG41645RV" duration="00:00:00.0320000" startTime="2026-12-20T18:19:46.0714688+01:00" endTime="2026-12-20T18:19:46.1033234+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="91fbb181-390a-4d87-831b-a45e1d6baad5" />
+    <UnitTestResult executionId="1020115e-ca59-4fb1-8262-ff31bc85eca3" testId="038f4907-aae7-90c4-5c70-0ef44f350f11" testName="AudioInnerCompletionNeverEnds_ThrowsTimeoutException" computerName="DINM5CG41645RV" duration="00:00:00.0570000" startTime="2026-12-20T18:19:45.7849694+01:00" endTime="2026-12-20T18:19:45.8484096+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1020115e-ca59-4fb1-8262-ff31bc85eca3" />
+    <UnitTestResult executionId="c0999fd1-1d5d-43a9-beea-7ef4d9929841" testId="2ad5136e-dd42-2153-8983-b41674134f72" testName="AudioLateTicketPublication_DoesNotTurnTimedOutWaitIntoSuccess" computerName="DINM5CG41645RV" duration="00:00:00.0490000" startTime="2026-12-20T18:19:45.8484096+01:00" endTime="2026-12-20T18:19:45.8967712+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c0999fd1-1d5d-43a9-beea-7ef4d9929841" />
+    <UnitTestResult executionId="89137cea-2a4d-46bf-8096-742e7fba523c" testId="f89fb1ed-462c-bd5a-4b65-75143b24d496" testName="PtzRecallTicketNotPublished_ThrowsTimeoutException" computerName="DINM5CG41645RV" duration="00:00:00.0480000" startTime="2026-12-20T18:19:46.0236983+01:00" endTime="2026-12-20T18:19:46.0714688+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="89137cea-2a4d-46bf-8096-742e7fba523c" />
+    <UnitTestResult executionId="9461d7b5-c060-48b2-b646-988c38a7ab67" testId="7c873803-9899-333e-eb1d-e4c516961e2f" testName="AudioCompletionException_IsPreserved" computerName="DINM5CG41645RV" duration="00:00:00.0460000" startTime="2026-12-20T18:19:45.6893623+01:00" endTime="2026-12-20T18:19:45.7372645+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9461d7b5-c060-48b2-b646-988c38a7ab67" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="AudioInnerCompletionNeverEnds_ThrowsTimeoutException" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="038f4907-aae7-90c4-5c70-0ef44f350f11">
+      <Execution id="1020115e-ca59-4fb1-8262-ff31bc85eca3" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="AudioInnerCompletionNeverEnds_ThrowsTimeoutException" />
+    </UnitTest>
+    <UnitTest name="PtzRecallTicketWaitCancellation_ThrowsOperationCanceledException" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="fff0f5a9-7953-7ba5-8838-5af605bff6c4">
+      <Execution id="91fbb181-390a-4d87-831b-a45e1d6baad5" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="PtzRecallTicketWaitCancellation_ThrowsOperationCanceledException" />
+    </UnitTest>
+    <UnitTest name="PtzRecallTicketNotPublished_ThrowsTimeoutException" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="f89fb1ed-462c-bd5a-4b65-75143b24d496">
+      <Execution id="89137cea-2a4d-46bf-8096-742e7fba523c" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="PtzRecallTicketNotPublished_ThrowsTimeoutException" />
+    </UnitTest>
+    <UnitTest name="AudioCompletionException_IsPreserved" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="7c873803-9899-333e-eb1d-e4c516961e2f">
+      <Execution id="9461d7b5-c060-48b2-b646-988c38a7ab67" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="AudioCompletionException_IsPreserved" />
+    </UnitTest>
+    <UnitTest name="PtzLateRecallPublication_DoesNotTurnTimedOutWaitIntoSuccess" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="40972a03-459e-f6d9-79c4-7e7a3533ae65">
+      <Execution id="678415a4-91b1-467c-bb82-c33b810ebeba" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="PtzLateRecallPublication_DoesNotTurnTimedOutWaitIntoSuccess" />
+    </UnitTest>
+    <UnitTest name="AudioLateTicketPublication_DoesNotTurnTimedOutWaitIntoSuccess" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="2ad5136e-dd42-2153-8983-b41674134f72">
+      <Execution id="c0999fd1-1d5d-43a9-beea-7ef4d9929841" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="AudioLateTicketPublication_DoesNotTurnTimedOutWaitIntoSuccess" />
+    </UnitTest>
+    <UnitTest name="AudioCompletionWaitCancellation_ThrowsOperationCanceledException" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="2045ff6d-3597-983f-7102-61ff4783ab9c">
+      <Execution id="c8c2237e-e60b-4e8a-af20-01437c169653" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="AudioCompletionWaitCancellation_ThrowsOperationCanceledException" />
+    </UnitTest>
+    <UnitTest name="AudioTicketNotPublished_ThrowsTimeoutException" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="57a0efbf-3ab4-e5b7-e1e6-976bec433d1b">
+      <Execution id="f2d3a0af-b987-4f62-9073-fe1b8ac1f8f0" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="AudioTicketNotPublished_ThrowsTimeoutException" />
+    </UnitTest>
+    <UnitTest name="AudioTicketWaitCancellation_ThrowsOperationCanceledException" storage="i:\mygitrepos\jokiautomation\jokiautomation\jokiautomation.tests\bin\x64\release\net48\jokiautomation.tests.dll" id="ef0e0e94-0023-ea5d-0dd2-86b8d6f13be2">
+      <Execution id="ffe5908e-d97b-4cdc-a225-c8d29c1db00a" />
+      <TestMethod codeBase="I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll" adapterTypeName="executor://nunit3testexecutor/" className="JokiAutomation.Tests.Unit.SceneCompletionTimeoutTests" name="AudioTicketWaitCancellation_ThrowsOperationCanceledException" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="ef0e0e94-0023-ea5d-0dd2-86b8d6f13be2" executionId="ffe5908e-d97b-4cdc-a225-c8d29c1db00a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="40972a03-459e-f6d9-79c4-7e7a3533ae65" executionId="678415a4-91b1-467c-bb82-c33b810ebeba" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="57a0efbf-3ab4-e5b7-e1e6-976bec433d1b" executionId="f2d3a0af-b987-4f62-9073-fe1b8ac1f8f0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="2045ff6d-3597-983f-7102-61ff4783ab9c" executionId="c8c2237e-e60b-4e8a-af20-01437c169653" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="fff0f5a9-7953-7ba5-8838-5af605bff6c4" executionId="91fbb181-390a-4d87-831b-a45e1d6baad5" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="038f4907-aae7-90c4-5c70-0ef44f350f11" executionId="1020115e-ca59-4fb1-8262-ff31bc85eca3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="2ad5136e-dd42-2153-8983-b41674134f72" executionId="c0999fd1-1d5d-43a9-beea-7ef4d9929841" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f89fb1ed-462c-bd5a-4b65-75143b24d496" executionId="89137cea-2a4d-46bf-8096-742e7fba523c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="7c873803-9899-333e-eb1d-e4c516961e2f" executionId="9461d7b5-c060-48b2-b646-988c38a7ab67" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="9" executed="9" passed="9" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>NUnit Adapter 4.5.0.0: Test execution started&#xD;
+Running selected tests in I:\MyGitRepos\JoKiAutomation\JokiAutomation\JokiAutomation.Tests\bin\x64\Release\net48\JokiAutomation.Tests.dll&#xD;
+   NUnit3TestExecutor discovered 9 of 9 NUnit test cases using Current Discovery mode, Non-Explicit run&#xD;
+20.12.2026 18:19:46.104 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.118 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.118 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.118 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.123 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.123 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.123 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.123 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.123 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.123 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.134 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.134 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.138 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.140 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.140 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.140 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+20.12.2026 18:19:46.140 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_BEGIN Disposing=False&#xD;
+20.12.2026 18:19:46.147 [LIFECYCLE] PID=36460 TID=2 Mode=UNKNOWN Event=FORM_DISPOSE_END Disposing=False&#xD;
+NUnit Adapter 4.5.0.0: Test execution complete&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>
