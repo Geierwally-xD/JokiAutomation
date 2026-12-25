@@ -193,6 +193,19 @@ namespace JokiAutomation.Tests
 
         [Test]
         [Category("Dropbox")]
+        public void BuildDailyTargetPath_UsesConfiguredBaseAndDateDirectory()
+        {
+            var uploader = new DropboxApiUploader(new HttpClient(), "key", "secret", "token");
+
+            string target = uploader.BuildDailyTargetPath("20260101_120000_test.log");
+
+            Assert.That(target, Does.StartWith("/JokiAutomation_Logs/"));
+            Assert.That(target, Does.EndWith("/20260101_120000_test.log"));
+            Assert.That(target, Does.Match(@"^/JokiAutomation_Logs/\\d{4}-\\d{2}-\\d{2}/20260101_120000_test\\.log$"));
+        }
+
+        [Test]
+        [Category("Dropbox")]
         public void Constructor_ThrowsWhenAppKeyIsNull()
         {
             var ex = Assert.Throws<ArgumentException>(() =>

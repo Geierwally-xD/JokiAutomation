@@ -21,6 +21,7 @@
 	<Reference Include="System.Windows.Forms" />
 	<Reference Include="System.Drawing" />
 	<ProjectReference Include="..\JokiAutomation\JokiAutomation.csproj" />
+	<ProjectReference Include="..\JokiAutomation.HardwareRegression\JokiAutomation.HardwareRegression.csproj" />
 	<Reference Include="Microsoft.Extensions.Logging.Abstractions, Version=10.0.0.2, Culture=neutral, PublicKeyToken=adb9793829ddae60, processorArchitecture=MSIL">
 	  <HintPath>..\packages\Microsoft.Extensions.Logging.Abstractions.10.0.2\lib\net462\Microsoft.Extensions.Logging.Abstractions.dll</HintPath>
 	  <Private>true</Private>

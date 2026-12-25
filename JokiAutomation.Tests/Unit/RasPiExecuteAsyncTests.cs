@@ -224,6 +224,160 @@ namespace JokiAutomation.Tests.Unit
         }
 
         [Test]
+        public async Task RaspberryPiShutdown_AckWithThreeFailedPings_IsOfflineObserved()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                Result = new RasPiCommandExecutionResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "Shutdown accepted",
+                    StandardError = string.Empty
+                }
+            };
+            var ping = new SequencedPingProbe(true, false, false, false);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+
+            RaspberryPiShutdownResult result = await sut.ExecuteRaspberryPiShutdownAsync(
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1), CancellationToken.None);
+
+            Assert.That(result.State, Is.EqualTo(RaspberryPiShutdownState.OfflineObserved));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+            Assert.That(fakeExecutor.Invocations[0].Command, Does.Contain("RasPiAutomation 50 15"));
+        }
+
+        [Test]
+        public async Task RaspberryPiShutdown_MissingAck_IsCommandFailed()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                Result = new RasPiCommandExecutionResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "No acknowledgement",
+                    StandardError = string.Empty
+                }
+            };
+            var ping = new SequencedPingProbe(true);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+
+            RaspberryPiShutdownResult result = await sut.ExecuteRaspberryPiShutdownAsync(
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1), CancellationToken.None);
+
+            Assert.That(result.State, Is.EqualTo(RaspberryPiShutdownState.CommandFailed));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task RaspberryPiShutdown_SuccessfulPingResetsFailureCounter()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                Result = new RasPiCommandExecutionResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "Shutdown accepted",
+                    StandardError = string.Empty
+                }
+            };
+            var ping = new SequencedPingProbe(true, false, true, false, false, false);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+
+            RaspberryPiShutdownResult result = await sut.ExecuteRaspberryPiShutdownAsync(
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1), CancellationToken.None);
+
+            Assert.That(result.State, Is.EqualTo(RaspberryPiShutdownState.OfflineObserved));
+            Assert.That(ping.InvocationCount, Is.GreaterThanOrEqualTo(5));
+        }
+
+        [Test]
+        public async Task RaspberryPiShutdown_RemainsReachable_ReturnsShutdownUnknown()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                Result = new RasPiCommandExecutionResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "Shutdown accepted",
+                    StandardError = string.Empty
+                }
+            };
+            var ping = new SequencedPingProbe(true);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+
+            RaspberryPiShutdownResult result = await sut.ExecuteRaspberryPiShutdownAsync(
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(80), CancellationToken.None);
+
+            Assert.That(result.State, Is.EqualTo(RaspberryPiShutdownState.ShutdownUnknown));
+        }
+
+        [Test]
+        public void RaspberryPiShutdown_CancellationStopsMonitoring()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                Result = new RasPiCommandExecutionResult
+                {
+                    ExitCode = 0,
+                    StandardOutput = "Shutdown accepted",
+                    StandardError = string.Empty
+                }
+            };
+            var ping = new SequencedPingProbe(true);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.Cancel();
+                Assert.That(async () => await sut.ExecuteRaspberryPiShutdownAsync(
+                    TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1), cts.Token),
+                    Throws.InstanceOf<OperationCanceledException>());
+            }
+        }
+
+        [Test]
+        public async Task RaspberryPiShutdown_SshExceptionBeforeAck_IsShutdownUnknown()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                ExceptionToThrow = new InvalidOperationException("SSH connection lost before shutdown acknowledgement")
+            };
+            var ping = new SequencedPingProbe(true);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+
+            RaspberryPiShutdownResult result = await sut.ExecuteRaspberryPiShutdownAsync(
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1), CancellationToken.None);
+
+            Assert.That(result.State, Is.EqualTo(RaspberryPiShutdownState.ShutdownUnknown));
+            Assert.That(result.State, Is.Not.EqualTo(RaspberryPiShutdownState.CommandFailed));
+            Assert.That(result.State, Is.Not.EqualTo(RaspberryPiShutdownState.OfflineObserved));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+            Assert.That(fakeExecutor.Invocations[0].Command, Does.Contain("RasPiAutomation 50 15"));
+        }
+
+        [Test]
+        public async Task RaspberryPiShutdown_ExitStatus99WithoutAck_IsCommandFailed()
+        {
+            var fakeExecutor = new FakeRasPiCommandExecutor
+            {
+                Result = new RasPiCommandExecutionResult
+                {
+                    ExitCode = 99,
+                    StandardOutput = string.Empty,
+                    StandardError = string.Empty
+                }
+            };
+            var ping = new SequencedPingProbe(true);
+            RasPi sut = CreateSubject(fakeExecutor, ping, out _);
+
+            RaspberryPiShutdownResult result = await sut.ExecuteRaspberryPiShutdownAsync(
+                TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(1), CancellationToken.None);
+
+            Assert.That(result.State, Is.Not.EqualTo(RaspberryPiShutdownState.OfflineObserved));
+            Assert.That(result.State, Is.EqualTo(RaspberryPiShutdownState.CommandFailed));
+            Assert.That(fakeExecutor.Invocations, Has.Count.EqualTo(1));
+        }
+
+        [Test]
         public async Task RasPiExecuteAsync_PredigtCommand_UsesExpectedRemoteCommand()
         {
             var fakeExecutor = new FakeRasPiCommandExecutor();
@@ -237,6 +391,39 @@ namespace JokiAutomation.Tests.Unit
                 && remoteCommand.Contains("echo '");
             Assert.That(matchesExpected, Is.True, "Remote command format mismatch.");
             Assert.That(logs.Any(log => log.Contains("superSecretPassword")), Is.False);
+        }
+
+        private sealed class SequencedPingProbe : IRaspberryPiPingProbe
+        {
+            private readonly Queue<bool> _responses;
+
+            public SequencedPingProbe(params bool[] responses)
+            {
+                _responses = new Queue<bool>(responses);
+            }
+
+            public int InvocationCount { get; private set; }
+
+            public Task<bool> PingAsync(string host, int timeoutMs, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                InvocationCount++;
+                bool response = _responses.Count > 1
+                    ? _responses.Dequeue()
+                    : _responses.Count == 1
+                        ? _responses.Peek()
+                        : false;
+                return Task.FromResult(response);
+            }
+        }
+
+        private static RasPi CreateSubject(FakeRasPiCommandExecutor fakeExecutor, IRaspberryPiPingProbe pingProbe, out List<string> logs, string password = "superSecretPassword")
+        {
+            logs = new List<string>();
+            var sut = new RasPi(fakeExecutor, pingProbe);
+            sut.SetConnectionSettingsForTests("192.0.2.10", "pi", password);
+            sut.SetLogSinkForTests(logs.Add);
+            return sut;
         }
 
         private static RasPi CreateSubject(FakeRasPiCommandExecutor fakeExecutor, out List<string> logs, string password = "superSecretPassword")

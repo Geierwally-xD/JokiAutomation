@@ -10,12 +10,56 @@ using System.Threading;
 using System.Windows.Forms;
 using System.IO;
 using System.Diagnostics;
+using System.Net;
+using System.Net.NetworkInformation;
 
 namespace JokiAutomation
 {
+    internal enum RaspberryPiShutdownState
+    {
+        ShutdownRequested,
+        ShutdownAcknowledged,
+        OfflineObserved,
+        ShutdownUnknown,
+        CommandFailed
+    }
+
+    internal sealed class RaspberryPiShutdownResult
+    {
+        public RaspberryPiShutdownState State { get; set; }
+        public int? RemoteExitCode { get; set; }
+        public TimeSpan Duration { get; set; }
+        public string Message { get; set; }
+    }
+
+    internal interface IRaspberryPiPingProbe
+    {
+        Task<bool> PingAsync(string host, int timeoutMs, CancellationToken cancellationToken);
+    }
+
+    internal sealed class SystemRaspberryPiPingProbe : IRaspberryPiPingProbe
+    {
+        public async Task<bool> PingAsync(string host, int timeoutMs, CancellationToken cancellationToken)
+        {
+            if (!IPAddress.TryParse(host, out IPAddress address))
+            {
+                return false;
+            }
+
+            using (var ping = new Ping())
+            {
+                PingReply reply = await ping.SendPingAsync(address, timeoutMs).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                return reply.Status == IPStatus.Success;
+            }
+        }
+    }
+
     partial class RasPi
     {
         private readonly IRasPiCommandExecutor _commandExecutor;
+        private readonly IRaspberryPiPingProbe _pingProbe;
+
         internal static Action<string> SshLogSinkForTests { get; set; }
 
         internal static void LogSshLifecycle(string message)
@@ -163,13 +207,19 @@ namespace JokiAutomation
         private Action<string> _testLogSink;
 
         public RasPi()
-            : this(new SshNetRasPiCommandExecutor())
+            : this(new SshNetRasPiCommandExecutor(), new SystemRaspberryPiPingProbe())
         {
         }
 
         internal RasPi(IRasPiCommandExecutor commandExecutor)
+            : this(commandExecutor, new SystemRaspberryPiPingProbe())
+        {
+        }
+
+        internal RasPi(IRasPiCommandExecutor commandExecutor, IRaspberryPiPingProbe pingProbe)
         {
             _commandExecutor = commandExecutor ?? throw new ArgumentNullException(nameof(commandExecutor));
+            _pingProbe = pingProbe ?? throw new ArgumentNullException(nameof(pingProbe));
         }
 
         internal void SetConnectionSettingsForTests(string host, string username, string password)

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<OutputType>Exe</OutputType>
+	<TargetFramework>net48</TargetFramework>
+	<LangVersion>latest</LangVersion>
+	<Nullable>disable</Nullable>
+	<RootNamespace>JokiAutomation.HardwareRegression</RootNamespace>
+	<AssemblyName>JokiAutomation.HardwareRegression</AssemblyName>
+	<PlatformTarget>x64</PlatformTarget>
+	<Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+	<Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+</Project>

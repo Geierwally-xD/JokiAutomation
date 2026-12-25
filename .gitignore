@@ -16,6 +16,7 @@ RasPiAutomationLog.txt
 # ============================================
 # Build and Release Folders
 # ============================================
+/docu/PreChurchCheck.pptx
 bin/
 obj/
 [Oo]bj/

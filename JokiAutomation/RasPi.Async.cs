@@ -13,6 +13,146 @@ namespace JokiAutomation
     {
         private static int _activeRasPiCommands;
 
+        public async Task<RaspberryPiShutdownResult> ExecuteRaspberryPiShutdownAsync(
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            return await ExecuteRaspberryPiShutdownAsync(timeout, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false);
+        }
+
+        internal async Task<RaspberryPiShutdownResult> ExecuteRaspberryPiShutdownAsync(
+            TimeSpan? timeout,
+            TimeSpan pingInterval,
+            TimeSpan monitorTimeout,
+            CancellationToken cancellationToken)
+        {
+            Stopwatch total = Stopwatch.StartNew();
+            int? remoteExitCode = null;
+
+            string ipAddress = ResolveRaspberryPiIpAddress();
+            if (string.IsNullOrWhiteSpace(ipAddress))
+            {
+                return new RaspberryPiShutdownResult
+                {
+                    State = RaspberryPiShutdownState.CommandFailed,
+                    Duration = total.Elapsed,
+                    Message = "RaspberryPi_Main IP nicht in Network.cfg gefunden."
+                };
+            }
+
+            LogRasPiMessage("JokiAutomation\n[RASPI_SHUTDOWN] State=ShutdownRequested Command=50 ID=15");
+
+            bool ipPreflight = await PingOnceAsync(ipAddress, cancellationToken).ConfigureAwait(false);
+            if (!ipPreflight)
+            {
+                return new RaspberryPiShutdownResult
+                {
+                    State = RaspberryPiShutdownState.CommandFailed,
+                    Duration = total.Elapsed,
+                    Message = "Raspberry Pi ist vor dem Shutdown-Auftrag nicht per Ping erreichbar."
+                };
+            }
+
+            try
+            {
+                RasPiCommandExecutionResult result = await _commandExecutor.ExecuteAsync(
+                    ipAddress,
+                    22,
+                    ResolveRaspberryPiUsername(),
+                    ResolveRaspberryPiPassword(),
+                    "echo '" + ResolveRaspberryPiPassword().Replace("'", "'\"'\"'") + "' | sudo -S /home/pi/JokiAutomation/RasPiAutomation 50 15",
+                    timeout ?? TimeSpan.FromSeconds(30),
+                    cancellationToken).ConfigureAwait(false);
+
+                remoteExitCode = result?.ExitCode;
+                bool acknowledged = result != null
+                    && !string.IsNullOrWhiteSpace(result.StandardOutput)
+                    && result.StandardOutput.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Any(line => line.Trim().Equals("Shutdown accepted", StringComparison.Ordinal));
+
+                LogRasPiMessage($"JokiAutomation\n[RASPI_SHUTDOWN] RemoteExitCode={remoteExitCode?.ToString() ?? "missing"} Acknowledged={acknowledged}");
+
+                if (!acknowledged)
+                {
+                    return new RaspberryPiShutdownResult
+                    {
+                        State = RaspberryPiShutdownState.CommandFailed,
+                        RemoteExitCode = remoteExitCode,
+                        Duration = total.Elapsed,
+                        Message = "Shutdown 50/15 wurde nicht eindeutig angenommen."
+                    };
+                }
+
+                LogRasPiMessage("JokiAutomation\n[RASPI_SHUTDOWN] State=ShutdownAcknowledged");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LogRasPiMessage($"JokiAutomation\n[RASPI_SHUTDOWN] SSHAbbruch Exception={ex.GetType().Name}");
+                return new RaspberryPiShutdownResult
+                {
+                    State = RaspberryPiShutdownState.ShutdownUnknown,
+                    Duration = total.Elapsed,
+                    Message = "SSH-Verbindungsabbruch vor einem verifizierten Remote-ACK."
+                };
+            }
+
+            Stopwatch monitor = Stopwatch.StartNew();
+            int consecutiveFailures = 0;
+
+            while (monitor.Elapsed < monitorTimeout)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                bool reachable = await _pingProbe.PingAsync(ipAddress, 1500, cancellationToken).ConfigureAwait(false);
+
+                if (reachable)
+                {
+                    consecutiveFailures = 0;
+                    LogRasPiMessage($"JokiAutomation\n[RASPI_SHUTDOWN] PingResult=Success ConsecutiveFailures=0 ElapsedMs={(int)monitor.ElapsedMilliseconds}");
+                }
+                else
+                {
+                    consecutiveFailures++;
+                    LogRasPiMessage($"JokiAutomation\n[RASPI_SHUTDOWN] PingResult=Failure ConsecutiveFailures={consecutiveFailures} ElapsedMs={(int)monitor.ElapsedMilliseconds}");
+                    if (consecutiveFailures >= 3)
+                    {
+                        LogRasPiMessage($"JokiAutomation\n[RASPI_SHUTDOWN] State=OfflineObserved DurationMs={(int)monitor.ElapsedMilliseconds}");
+                        return new RaspberryPiShutdownResult
+                        {
+                            State = RaspberryPiShutdownState.OfflineObserved,
+                            RemoteExitCode = remoteExitCode,
+                            Duration = total.Elapsed,
+                            Message = "Drei aufeinanderfolgende Ping-Fehler beobachtet; Offline, kein Erfolgsgarant."
+                        };
+                    }
+                }
+
+                TimeSpan remaining = monitorTimeout - monitor.Elapsed;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    break;
+                }
+
+                await Task.Delay(remaining < pingInterval ? remaining : pingInterval, cancellationToken).ConfigureAwait(false);
+            }
+
+            return new RaspberryPiShutdownResult
+            {
+                State = RaspberryPiShutdownState.ShutdownUnknown,
+                RemoteExitCode = remoteExitCode,
+                Duration = total.Elapsed,
+                Message = "Innerhalb von 60 Sekunden wurde kein eindeutiger Offline-Zustand erreicht."
+            };
+        }
+
+        private async Task<bool> PingOnceAsync(string ipAddress, CancellationToken cancellationToken)
+        {
+            return await _pingProbe.PingAsync(ipAddress, 1500, cancellationToken).ConfigureAwait(false);
+        }
+
         /// <summary>
         /// Executes a Raspberry Pi command over SSH and awaits full completion
         /// (connect, execute, read exit status, stdout/stderr).

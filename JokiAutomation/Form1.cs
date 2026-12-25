@@ -76,6 +76,7 @@ namespace JokiAutomation
 
         private bool _isPtzCameraMode;
         private ICanonPtzController _canonPtzController;
+        private static int _scenePtzFaulted;
         private string _ptzPresetRecallPath;
         private string _dropboxAppKey;
         private string _dropboxAppSecret;
@@ -114,7 +115,11 @@ namespace JokiAutomation
             public bool IsUserCredential => IPAddress == null; // ✅ NEU: User entries have no IP
         }
 
-        public Form1()
+        public Form1() : this(initializeHardware: true)
+        {
+        }
+
+        internal Form1(bool initializeHardware)
         {
             LogData.LogLifecycle("UNKNOWN", "FORM_CONSTRUCTOR_ENTER");
 
@@ -125,16 +130,19 @@ namespace JokiAutomation
 
             InitializeComponent();
             _logDat.initLogData(this);
-            _infraredControl.InitIR(this);
-            _audioMix.initAudio(this);
+            if (initializeHardware)
+            {
+                _infraredControl.InitIR(this);
+                _audioMix.initAudio(this);
 
-            InitializeNetworkConfig();
-            _ = InitializeCanonPtzControlAsync();
+                InitializeNetworkConfig();
+                _ = InitializeCanonPtzControlAsync();
 
-            _positionControl.initPC(this, _isPtzCameraMode, _canonPtzController);
+                _positionControl.initPC(this, _isPtzCameraMode, _canonPtzController);
 
-            _autoZoom.initAZ(this);
-            InitializeATEMControl();
+                _autoZoom.initAZ(this);
+                InitializeATEMControl();
+            }
             //rvtest InitializeRokuTV();
 
             _Inputtimer.Interval = TIMER_INTERVAL_MS;  // check rich text box each 1000ms
@@ -1144,32 +1152,34 @@ namespace JokiAutomation
 
                         _logDat?.sendInfoMessage("JokiAutomation\n");
 
-                        // Step 5: RasPi IR shutdown sequence (Beamer, etc.)
-                        _logDat?.sendInfoMessage("JokiAutomation\n[5/6] RasPi IR-Shutdown-Sequenz starten...");
-                        try
+                        // Step 5/6: Send existing RasPi shutdown 50/15 exactly once and monitor completion
+                        _logDat?.sendInfoMessage("JokiAutomation\n[5/6] RasPi Shutdown-Sequenz 50/15 starten...");
+                        if (_audioMix?._rasPi == null)
                         {
-                            await ExecuteIrSequenceAsync(
-                                InfraredControl.IR_SHUTDOWN,
-                                "Ausschaltsequenz.IR_SHUTDOWN",
-                                TimeSpan.FromSeconds(30));
-                            _logDat?.sendInfoMessage("JokiAutomation\n[5/6] RasPi IR-Shutdown-Sequenz vollständig abgeschlossen.");
-                        }
-                        catch (Exception ex)
-                        {
-                            _logDat?.sendInfoMessage($"JokiAutomation\n[5/6] RasPi IR-Shutdown-Sequenz fehlgeschlagen: {ex.GetType().Name}: {ex.Message}");
-                            if (!ShutdownRasPiWhenIrShutdownFails)
-                            {
-                                throw;
-                            }
+                            throw new InvalidOperationException("Raspberry Pi Shutdown-Abschluss ist nicht verfügbar.");
                         }
 
-                        // Step 6: Shutdown Raspberry Pi operating system at the very end
-                        _logDat?.sendInfoMessage("JokiAutomation\n[6/6] Raspberry Pi Betriebssystem herunterfahren...");
-                        bool rasPiShutdownTriggered = _audioMix?._rasPi != null &&
-                            await _audioMix._rasPi.ShutdownRaspberryPiAsync(TimeSpan.FromSeconds(20));
-                        _logDat?.sendInfoMessage(rasPiShutdownTriggered
-                            ? "JokiAutomation\nRaspberry Pi Shutdown-Befehl erfolgreich gesendet."
-                            : "JokiAutomation\nRaspberry Pi Shutdown-Befehl konnte nicht bestätigt werden.");
+                        RaspberryPiShutdownResult shutdownResult = await _audioMix._rasPi.ExecuteRaspberryPiShutdownAsync(
+                            TimeSpan.FromSeconds(30),
+                            CancellationToken.None);
+
+                        _logDat?.sendInfoMessage("JokiAutomation\n[6/6] Raspberry Pi Shutdown-Abschluss ausgewertet.");
+
+                        _logDat?.sendInfoMessage(
+                            $"JokiAutomation\nRaspberry Pi Shutdown FinalState={shutdownResult.State} RemoteExitCode={shutdownResult.RemoteExitCode?.ToString() ?? "missing"} DurationMs={(int)shutdownResult.Duration.TotalMilliseconds}");
+
+                        if (shutdownResult.State == RaspberryPiShutdownState.CommandFailed)
+                        {
+                            throw new InvalidOperationException(shutdownResult.Message ?? "Raspberry Pi Shutdown wurde abgelehnt.");
+                        }
+                        if (shutdownResult.State == RaspberryPiShutdownState.ShutdownUnknown)
+                        {
+                            throw new InvalidOperationException(shutdownResult.Message ?? "Raspberry Pi Shutdown ist unklar.");
+                        }
+                        if (shutdownResult.State != RaspberryPiShutdownState.OfflineObserved)
+                        {
+                            throw new InvalidOperationException("Raspberry Pi wurde nicht als offline beobachtet.");
+                        }
 
                         _logDat?.sendInfoMessage("JokiAutomation\n");
                         _logDat?.sendInfoMessage("JokiAutomation\n╔═══════════════════════════════════════════════════╗");
@@ -3112,7 +3122,7 @@ internal async Task<HardwareCompletionResult> ExecuteSceneAtemProgramSwitchAsync
 
     try
     {
-        await _atemControl.SetProgramInputAsync(source, cancellationToken, timeout,
+        await _atemControl.TransitionToProgramInputAsync(source, cancellationToken, timeout,
             "SceneTaskGraph", sceneId, requestId).ConfigureAwait(true);
         if (postSwitchDelay.HasValue && postSwitchDelay.Value > TimeSpan.Zero)
         {
@@ -3128,6 +3138,98 @@ internal async Task<HardwareCompletionResult> ExecuteSceneAtemProgramSwitchAsync
     catch (Exception ex)
     {
         return new HardwareCompletionResult { Error = ex.Message, Exception = ex };
+    }
+}
+
+internal async Task<PresetCompletionResult> ExecuteScenePresetAsync(
+    int presetNumber,
+    TimeSpan timeout,
+    CancellationToken cancellationToken)
+{
+    if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+    if (cancellationToken.IsCancellationRequested)
+    {
+        Interlocked.Exchange(ref _scenePtzFaulted, 1);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+    if (Volatile.Read(ref _scenePtzFaulted) != 0)
+    {
+        return new PresetCompletionResult { Outcome = PresetCompletionOutcome.CommunicationError, Error = "ScenePlan-PTZ ist nach ungeklärtem Zustand gesperrt" };
+    }
+
+    if (!(_canonPtzController is XcCanonPtzController controller) || !controller.IsConnected)
+    {
+        return new PresetCompletionResult { Outcome = PresetCompletionOutcome.CommunicationError, Error = "Canon XC PTZ nicht verbunden" };
+    }
+
+    bool completed = false;
+    try
+    {
+        CommandResult recall = await controller.RecallPresetBoundedAsync(
+            presetNumber, TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+        if (recall == null || !recall.Success)
+        {
+            return new PresetCompletionResult { Outcome = PresetCompletionOutcome.RecallRejected, Error = recall?.Message ?? "Preset-Recall-Ergebnis fehlt" };
+        }
+
+        PresetCompletionResult result;
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            deadline.CancelAfter(timeout);
+            result = await controller.AwaitPresetCompletionAsync(recall, timeout, cancellationToken: deadline.Token).ConfigureAwait(false);
+            if (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                result.Cancelled = false;
+                result.TimedOut = true;
+                result.Outcome = result.MovementObserved ? PresetCompletionOutcome.TimedOut : PresetCompletionOutcome.MovementNotObserved;
+                result.Error = "Timeout beim Warten auf Preset-Completion";
+            }
+            else if (cancellationToken.IsCancellationRequested)
+            {
+                result.Cancelled = true;
+                result.Outcome = PresetCompletionOutcome.Cancelled;
+                result.Error = "Preset-Completion abgebrochen";
+            }
+        }
+
+        if (result.Outcome == PresetCompletionOutcome.Completed && result.MovementObserved && result.MovementStopped)
+        {
+            completed = true;
+        }
+        return result;
+    }
+    catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+    {
+        return new PresetCompletionResult { Outcome = PresetCompletionOutcome.TimedOut, TimedOut = true, Error = "Timeout beim Preset-Recall", Exception = ex };
+    }
+    finally
+    {
+        if (!completed)
+        {
+            Interlocked.Exchange(ref _scenePtzFaulted, 1);
+            try
+            {
+                CommandResult stop = await controller.StopPresetBoundedAsync(TimeSpan.FromSeconds(3), CancellationToken.None).ConfigureAwait(false);
+                LogData.LogLifecycle("DISPATCHER", "PTZ_PRESET_STOP", $"Success={stop?.Success} Message={SingleInstanceCommandProtocol.Escape(stop?.Message)}");
+            }
+            catch (Exception ex)
+            {
+                LogData.LogLifecycle("DISPATCHER", "PTZ_PRESET_STOP", $"Success=false ErrorType={ex.GetType().Name} Error={SingleInstanceCommandProtocol.Escape(ex.Message)}");
+            }
+
+            try
+            {
+                using (var statusDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+                {
+                    PresetStatusResult status = await controller.GetPresetStatusAsync(statusDeadline.Token).ConfigureAwait(false);
+                    LogData.LogLifecycle("DISPATCHER", "PTZ_PRESET_STATUS", $"Valid={status?.IsValid} Status={status?.Status} Error={SingleInstanceCommandProtocol.Escape(status?.Error)} Locked=true");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogData.LogLifecycle("DISPATCHER", "PTZ_PRESET_STATUS", $"Valid=false ErrorType={ex.GetType().Name} Error={SingleInstanceCommandProtocol.Escape(ex.Message)} Locked=true");
+            }
+        }
     }
 }
 

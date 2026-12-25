@@ -24,6 +24,16 @@ namespace JokiAutomation
         private const string UploadUrl = "https://content.dropboxapi.com/2/files/upload";
         private const string DropboxFolder = "/JokiAutomation_Logs";
 
+        public string BuildDailyTargetPath(string targetFileName)
+        {
+            if (string.IsNullOrWhiteSpace(targetFileName))
+            {
+                throw new ArgumentException("Target file name is required.", nameof(targetFileName));
+            }
+
+            return $"{DropboxFolder}/{DateTime.Now.ToString("yyyy-MM-dd")}/{targetFileName}";
+        }
+
         public DropboxApiUploader(HttpClient httpClient, string appKey, string appSecret, string refreshToken)
         {
             if (httpClient == null)
@@ -167,7 +177,9 @@ namespace JokiAutomation
         {
             try
             {
-                string dropboxPath = $"{DropboxFolder}/{targetFileName}";
+                string dropboxPath = BuildDailyTargetPath(targetFileName);
+
+                System.Diagnostics.Debug.WriteLine($"Dropbox target: {dropboxPath}");
 
                 using (var fileStream = new FileStream(localFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 using (var request = new HttpRequestMessage(HttpMethod.Post, UploadUrl))

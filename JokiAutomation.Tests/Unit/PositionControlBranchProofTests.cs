@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
-using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using CanonPtzCommon;
@@ -20,8 +21,26 @@ namespace JokiAutomation.Tests.Unit
     /// </summary>
     [TestFixture]
     [Category("Unit.PositionControl")]
+    [Apartment(ApartmentState.STA)]
+    [NonParallelizable]
     public sealed class PositionControlBranchProofTests
     {
+        private static readonly FieldInfo PositionControlFormField = typeof(PositionControl)
+            .GetField("_PCForm", BindingFlags.NonPublic | BindingFlags.Static);
+        private object _previousPositionControlForm;
+
+        [SetUp]
+        public void SavePositionControlForm()
+        {
+            _previousPositionControlForm = PositionControlFormField.GetValue(null);
+        }
+
+        [TearDown]
+        public void RestorePositionControlForm()
+        {
+            PositionControlFormField.SetValue(null, _previousPositionControlForm);
+        }
+
         private static MethodInfo CreateLegacyScenePlanMethod =>
             typeof(CommandExitCodes).Assembly
                 .GetType("JokiAutomation.Program")
@@ -92,13 +111,14 @@ namespace JokiAutomation.Tests.Unit
 
         private static Form1 CreateForm1WithPtzMode(bool ptzModeActive, ICanonPtzController canonPtzController)
         {
-            Form1 form = new Form1();
+            Form1 form = new Form1(initializeHardware: false);
 
             FieldInfo isPtzCameraModeField = typeof(Form1).GetField("_isPtzCameraMode", BindingFlags.NonPublic | BindingFlags.Instance);
             FieldInfo canonPtzControllerField = typeof(Form1).GetField("_canonPtzController", BindingFlags.NonPublic | BindingFlags.Instance);
 
             isPtzCameraModeField.SetValue(form, ptzModeActive);
             canonPtzControllerField.SetValue(form, canonPtzController);
+            PositionControlFormField.SetValue(null, form);
 
             return form;
         }
@@ -106,7 +126,7 @@ namespace JokiAutomation.Tests.Unit
         // ---------------------------------------------------------------
         // Testplan Teil A.2/A.3: hardwarefreier aktiver PTZ-Branch-Nachweis,
         // parametrisiert für KG/KP/KT. Beweist: DependencyGraph mit sechs TaskCommands,
-        // PositionCommand=0 und LegacyCommand=0, wenn IsActivePtzPositionControlMode()=true.
+        // PositionCommand=0 und =0, wenn IsActivePtzPositionControlMode()=true.
         // ---------------------------------------------------------------
         [TestCase("KG")]
         [TestCase("KP")]
@@ -124,12 +144,126 @@ namespace JokiAutomation.Tests.Unit
                 Assert.That(positionCount, Is.EqualTo(0), $"{profileCode}: PositionCommand must be 0 in DependencyGraph mode.");
                 Assert.That(legacyCount, Is.EqualTo(0), $"{profileCode}: LegacyCommand must be 0.");
                 Assert.That(executionMode, Is.EqualTo("DependencyGraph"), $"{profileCode}: ExecutionMode must be DependencyGraph.");
-                Assert.That(taskCount, Is.EqualTo(6), $"{profileCode}: Graph must contain audio enqueue/completion, cover, move, completion and final switch.");
+                Assert.That(taskCount, Is.EqualTo(6), $"{profileCode}: Graph must contain audio enqueue/completion, PiP off, cover, combined PTZ operation and final switch.");
+            }
+        }
+
+        [TestCase("KG", 4, false)]
+        [TestCase("GG", 2, false)]
+        [TestCase("LG", 1, false)]
+        [TestCase("AG", 3, false)]
+        [TestCase("KG", 4, true)]
+        public async Task ActivePtzMode_PipOffIsConfirmedBeforeCoverAndMove(string profileCode, int coverInput, bool failPip)
+        {
+            using (Form1 form = CreateForm1WithPtzMode(ptzModeActive: true, canonPtzController: new FakeCanonPtzController()))
+            {
+                var request = new SceneDispatchRequest
+                {
+                    CommandName = "PositionControl",
+                    Arguments = new[] { "PositionControl", "Kanzel", profileCode },
+                    Source = "TEST",
+                    WaitMode = CommandWaitMode.WaitForScene
+                };
+                var plan = (ScenePlan)CreateLegacyScenePlanMethod.Invoke(null, new object[] { form, request, CancellationToken.None });
+                PipelineCommand pip = plan.TaskCommands.Single(c => c.CommandId == "position-pip-off");
+                PipelineCommand cover = plan.TaskCommands.Single(c => c.CommandId == "position-cover");
+                Assert.That(pip.TaskAction, Is.EqualTo(SceneTaskAction.PictureInPicture));
+                Assert.That(pip.TaskFlag, Is.False);
+                Assert.That(cover.TaskNumber, Is.EqualTo(coverInput));
+                Assert.That(cover.DependsOn, Does.Contain("position-pip-off"));
+                Assert.That(cover.DependsOn, Does.Not.Contain("position-audio-completion"));
+
+                var pipStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releasePip = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var coverStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var finalStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var audioCompletionStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releaseAudio = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var executed = new ConcurrentQueue<string>();
+                Func<PipelineCommand, Task<int>> success = command =>
+                {
+                    executed.Enqueue(command.CommandId);
+                    return Task.FromResult(CommandExitCodes.Success);
+                };
+                Func<PipelineCommand, Task<int>> audio = async command =>
+                {
+                    executed.Enqueue(command.CommandId);
+                    if (command.TaskAction == SceneTaskAction.AudioEnqueue)
+                    {
+                        command.TaskTicket.AudioCompletion.TrySetResult(releaseAudio.Task);
+                    }
+                    else if (command.TaskAction == SceneTaskAction.AudioCompletion)
+                    {
+                        audioCompletionStarted.TrySetResult(true);
+                        await command.TaskTicket.AudioCompletion.Task.Unwrap().ConfigureAwait(false);
+                    }
+                    return CommandExitCodes.Success;
+                };
+                Func<PipelineCommand, Task<int>> video = async command =>
+                {
+                    executed.Enqueue(command.CommandId);
+                    if (command.CommandId == "position-pip-off")
+                    {
+                        pipStarted.TrySetResult(true);
+                        await releasePip.Task.ConfigureAwait(false);
+                        return failPip ? CommandExitCodes.CommandFailed : CommandExitCodes.Success;
+                    }
+                    if (command.CommandId == "position-cover") coverStarted.TrySetResult(true);
+                    if (command.CommandId == "position-final") finalStarted.TrySetResult(true);
+                    return CommandExitCodes.Success;
+                };
+
+                using (var dispatcher = new CommandDispatcher((r, t) => plan, success, audio, video, success, success))
+                {
+                    Task<SceneDispatchResult> dispatch = dispatcher.DispatchAsync(request, CancellationToken.None);
+                    try
+                    {
+                        Assert.That(await Task.WhenAny(pipStarted.Task, Task.Delay(TimeSpan.FromSeconds(5))), Is.SameAs(pipStarted.Task));
+                        Assert.That(await Task.WhenAny(audioCompletionStarted.Task, Task.Delay(TimeSpan.FromSeconds(5))), Is.SameAs(audioCompletionStarted.Task));
+                        Assert.That(executed, Does.Not.Contain("position-cover"));
+                        Assert.That(executed, Does.Not.Contain("position-move"));
+
+                        releasePip.TrySetResult(true);
+                        if (failPip)
+                        {
+                            releaseAudio.TrySetResult(true);
+                            SceneDispatchResult failedResult = await dispatch.ConfigureAwait(false);
+                            string[] failedOrder = executed.ToArray();
+                            Assert.That(failedResult.ExitCode, Is.Not.EqualTo(CommandExitCodes.Success));
+                            Assert.That(failedOrder, Does.Not.Contain("position-cover"));
+                            Assert.That(failedOrder, Does.Not.Contain("position-move"));
+                            Assert.That(failedOrder, Does.Not.Contain("position-final"));
+                            return;
+                        }
+
+                        Assert.That(await Task.WhenAny(coverStarted.Task, Task.Delay(TimeSpan.FromSeconds(5))), Is.SameAs(coverStarted.Task));
+                        Assert.That(await Task.WhenAny(finalStarted.Task, Task.Delay(TimeSpan.FromSeconds(5))), Is.SameAs(finalStarted.Task));
+                        Assert.That(audioCompletionStarted.Task.IsCompleted, Is.True);
+                        Assert.That(dispatch.IsCompleted, Is.False, "Scene completion must still await AudioCompletion.");
+
+                        releaseAudio.TrySetResult(true);
+                        SceneDispatchResult result = await dispatch.ConfigureAwait(false);
+                        Assert.That(result.ExitCode, Is.EqualTo(CommandExitCodes.Success));
+                        string[] order = executed.ToArray();
+                        Assert.That(Array.IndexOf(order, "position-pip-off"), Is.LessThan(Array.IndexOf(order, "position-cover")));
+                        Assert.That(Array.IndexOf(order, "position-cover"), Is.LessThan(Array.IndexOf(order, "position-move")));
+                        Assert.That(Array.IndexOf(order, "position-move"), Is.LessThan(Array.IndexOf(order, "position-final")));
+                    }
+                    finally
+                    {
+                        releasePip.TrySetResult(true);
+                        releaseAudio.TrySetResult(true);
+                        if (!dispatch.IsCompleted)
+                        {
+                            await dispatch.ConfigureAwait(false);
+                        }
+                    }
+                }
             }
         }
 
         // ---------------------------------------------------------------
-        // Testplan Teil A.4: Negativtest. PTZ deaktiviert bzw. Canon
+        // Testplan Teil A.4: Negativtest.
         // Controller = null erzwingt den Legacy-Zweig.
         // ---------------------------------------------------------------
         [Test]
@@ -199,8 +333,7 @@ namespace JokiAutomation.Tests.Unit
 
             object previousRasPi = rasPiStaticField.GetValue(null);
 
-            Form1 form = (Form1)FormatterServices.GetUninitializedObject(typeof(Form1));
-            form._logDat = new LogData();
+            Form1 form = new Form1(initializeHardware: false);
             form._logDat.initLogData(null);
 
             try
@@ -238,6 +371,7 @@ namespace JokiAutomation.Tests.Unit
             finally
             {
                 rasPiStaticField.SetValue(null, previousRasPi);
+                form.Dispose();
             }
         }
 
@@ -258,8 +392,7 @@ namespace JokiAutomation.Tests.Unit
 
             object previousRasPi = rasPiStaticField.GetValue(null);
 
-            Form1 form = (Form1)FormatterServices.GetUninitializedObject(typeof(Form1));
-            form._logDat = new LogData();
+            Form1 form = new Form1(initializeHardware: false);
             form._logDat.initLogData(null);
 
             try
@@ -280,6 +413,150 @@ namespace JokiAutomation.Tests.Unit
             finally
             {
                 rasPiStaticField.SetValue(null, previousRasPi);
+                form.Dispose();
+            }
+        }
+        // AP7.10.1: Software-only queue test; no controller/network initialization.
+        [Test]
+        [NonParallelizable]
+        public async Task PositionQueue_DoesNotStartSecondMoveBeforeFirstCompletes()
+        {
+            using (Form1 form = CreateForm1WithPtzMode(true, new FakeCanonPtzController()))
+            {
+                var firstEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var secondEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                int started = 0;
+                Func<PipelineCommand, Task<int>> ok = _ => Task.FromResult(CommandExitCodes.Success);
+                Func<PipelineCommand, Task<int>> position = async _ =>
+                {
+                    int invocation = Interlocked.Increment(ref started);
+                    if (invocation == 1)
+                    {
+                        firstEntered.TrySetResult(true);
+                        await releaseFirst.Task.ConfigureAwait(false);
+                    }
+                    else if (invocation == 2) secondEntered.TrySetResult(true);
+                    return CommandExitCodes.Success;
+                };
+                Func<SceneDispatchRequest, CancellationToken, ScenePlan> planner = (r, ct) =>
+                {
+                    Guid sceneId = Guid.NewGuid();
+                    var positionCommand = new PipelineCommand
+                    {
+                        RequestId = Guid.NewGuid(),
+                        SceneId = sceneId,
+                        Pipeline = CommandPipeline.Position,
+                        CommandName = "position-move",
+                        CommandId = "position-move",
+                        Arguments = r.Arguments,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        CancellationToken = ct
+                    };
+                    return new ScenePlan
+                    {
+                        SceneId = sceneId,
+                        SceneName = "PositionQueueTest",
+                        PositionCommands = new[] { positionCommand }
+                    };
+                };
+                using (var dispatcher = new CommandDispatcher(planner, ok, ok, ok, position, ok))
+                {
+                    var first = new SceneDispatchRequest
+                    {
+                        CommandName = "PositionControl", Arguments = new[] { "PositionControl", "Kanzel", "KG" },
+                        Source = "TEST", WaitMode = CommandWaitMode.WaitForScene
+                    };
+                    var second = new SceneDispatchRequest
+                    {
+                        CommandName = "PositionControl", Arguments = new[] { "PositionControl", "Kanzel", "KP" },
+                        Source = "TEST", WaitMode = CommandWaitMode.WaitForScene
+                    };
+                    Task<SceneDispatchResult> run1 = dispatcher.DispatchAsync(first, CancellationToken.None);
+                    try
+                    {
+                        Assert.That(await Task.WhenAny(firstEntered.Task, Task.Delay(5000)), Is.SameAs(firstEntered.Task));
+                        Task<SceneDispatchResult> run2 = dispatcher.DispatchAsync(second, CancellationToken.None);
+                        Assert.That(await Task.WhenAny(secondEntered.Task, Task.Delay(150)), Is.Not.SameAs(secondEntered.Task),
+                            "A second position executor must not start while the first is in flight.");
+                        releaseFirst.TrySetResult(true);
+                        Assert.That(await Task.WhenAny(secondEntered.Task, Task.Delay(5000)), Is.SameAs(secondEntered.Task));
+                        Assert.That((await run1.ConfigureAwait(false)).ExitCode, Is.EqualTo(CommandExitCodes.Success));
+                        Assert.That((await run2.ConfigureAwait(false)).ExitCode, Is.EqualTo(CommandExitCodes.Success));
+                        Assert.That(started, Is.EqualTo(2));
+                    }
+                    finally { releaseFirst.TrySetResult(true); }
+                }
+            }
+        }
+
+        private sealed class InMemoryPtzHandler : System.Net.Http.HttpMessageHandler
+        {
+            private int _calls;
+            public int Calls => Volatile.Read(ref _calls);
+            protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+                System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Interlocked.Increment(ref _calls);
+                return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new System.Net.Http.StringContent("OK")
+                });
+            }
+        }
+
+        // Failure is induced through a real completion deadline, not by setting the latch directly.
+        [Test]
+        [NonParallelizable]
+        public async Task PresetCompletionTimeout_BlocksFurtherRecallWithoutAnotherHttpRequest()
+        {
+            FieldInfo latch = typeof(Form1).GetField("_scenePtzFaulted", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.That(latch, Is.Not.Null);
+            int previous = (int)latch.GetValue(null);
+            var handler = new InMemoryPtzHandler();
+            var statusProvider = new Func<string, CancellationToken, Task<CanonRemoteControl.PresetStatusResult>>(
+                (path, ct) => Task.FromResult(new CanonRemoteControl.PresetStatusResult
+                {
+                    IsValid = true, Status = CanonRemoteControl.PresetMovementStatus.Moving
+                }));
+            // Internal constructor is invoked via reflection; no actual network is opened.
+            var ctor = typeof(CanonRemoteControl.XcCanonPtzController)
+                .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)
+                .SingleOrDefault(c =>
+                    c.GetParameters().Length == 3 &&
+                    c.GetParameters()[1].ParameterType == typeof(System.Net.Http.HttpMessageHandler));
+            Assert.That(ctor, Is.Not.Null);
+            var config = new CameraConfig
+            {
+                IpAddress = "127.0.0.1",
+                Port = 80,
+                UseHttps = false
+            };
+            var controller = (CanonRemoteControl.XcCanonPtzController)ctor.Invoke(
+                new object[] { config, handler, statusProvider });
+            FieldInfo connected = typeof(CanonRemoteControl.XcCanonPtzController).GetField("<IsConnected>k__BackingField",
+                BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.That(connected, Is.Not.Null);
+            connected.SetValue(controller, true);
+            latch.SetValue(null, 0);
+            try
+            {
+                using (Form1 form = CreateForm1WithPtzMode(true, controller))
+                {
+                    var timedOut = await form.ExecuteScenePresetAsync(4, TimeSpan.FromMilliseconds(60), CancellationToken.None);
+                    Assert.That(timedOut.Outcome, Is.Not.EqualTo(CanonRemoteControl.PresetCompletionOutcome.Completed));
+                    Assert.That((int)latch.GetValue(null), Is.EqualTo(1));
+                    int requestsAfterTimeout = handler.Calls;
+                    Assert.That(requestsAfterTimeout, Is.GreaterThan(0), "The first recall must actually reach the fake HTTP handler.");
+                    var blocked = await form.ExecuteScenePresetAsync(5, TimeSpan.FromSeconds(1), CancellationToken.None);
+                    Assert.That(blocked.Outcome, Is.EqualTo(CanonRemoteControl.PresetCompletionOutcome.CommunicationError));
+                    Assert.That(handler.Calls, Is.EqualTo(requestsAfterTimeout), "No further recall HTTP request is allowed.");
+                }
+            }
+            finally
+            {
+                latch.SetValue(null, previous);
+                controller.Dispose();
             }
         }
     }

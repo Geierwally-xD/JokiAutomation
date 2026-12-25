@@ -43,6 +43,29 @@ namespace JokiAutomation
         static void Main(string[] args)
         {
             string[] safeArgs = args ?? new string[0];
+            int forwardOnlySwitchIndex = Array.FindIndex(safeArgs, arg => string.Equals(arg, "--forward-only", StringComparison.OrdinalIgnoreCase));
+            if (forwardOnlySwitchIndex >= 0)
+            {
+                if (safeArgs.Count(arg => string.Equals(arg, "--forward-only", StringComparison.OrdinalIgnoreCase)) != 1)
+                {
+                    LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_INVALID_ARGUMENTS", "Reason=DuplicateControlSwitch");
+                    Environment.ExitCode = CommandExitCodes.InvalidArguments;
+                    return;
+                }
+
+                string[] forwardArgs = safeArgs.Where((arg, index) => index != forwardOnlySwitchIndex).ToArray();
+                try
+                {
+                    Environment.ExitCode = ForwardOnlyToPrimary(forwardArgs);
+                }
+                catch (Exception ex)
+                {
+                    LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_UNHANDLED_EXCEPTION", $"Exception={ex.GetType().Name}");
+                    Environment.ExitCode = CommandExitCodes.CommandFailed;
+                }
+                return;
+            }
+
             string[] simAudioArgs = safeArgs
                 .Where(arg => arg != null && arg.StartsWith("--SimAudio", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
@@ -623,6 +646,70 @@ namespace JokiAutomation
                 || (!response.Accepted && response.ExitCode == CommandExitCodes.PipeConnectFailed);
         }
 
+        private static int ForwardOnlyToPrimary(string[] args)
+        {
+            if (args == null || args.Length == 0)
+            {
+                LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_INVALID_ARGUMENTS", "Reason=MissingCommand");
+                return CommandExitCodes.InvalidArguments;
+            }
+
+            string requestId = string.Empty;
+            using (var cts = new CancellationTokenSource())
+            {
+                ConsoleCancelEventHandler cancelHandler = (sender, eventArgs) =>
+                {
+                    eventArgs.Cancel = true;
+                    cts.Cancel();
+                };
+                Console.CancelKeyPress += cancelHandler;
+                try
+                {
+                    var client = new SingleInstanceCommandClient();
+                    PipeCommandResponse response = client.ForwardAsync(
+                        args,
+                        cts.Token,
+                        maxConnectAttempts: 1,
+                        waitModeOverride: CommandWaitMode.WaitForScene).GetAwaiter().GetResult();
+                    requestId = response?.RequestId ?? string.Empty;
+                    if (response == null)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_PIPE_RESPONSE_INVALID", "Reason=NullResponse");
+                        return CommandExitCodes.CommandFailed;
+                    }
+
+                    if (response.Accepted && response.Completed)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_COMPLETED", $"RequestId={requestId} Completed={response.Completed} State={response.State} ExitCode={response.ExitCode}");
+                        return response.ExitCode;
+                    }
+
+                    if (response.Accepted)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_INCOMPLETE_ACK", $"RequestId={requestId} State={response.State} ExitCode={response.ExitCode} Delivery=Unknown");
+                        return response.ExitCode == CommandExitCodes.Success ? CommandExitCodes.PipeTimeout : response.ExitCode;
+                    }
+
+                    LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_REJECTED", $"RequestId={requestId} State={response.State} ExitCode={response.ExitCode} Message={EscapeForLifecycle(response.Message)}");
+                    return response.ExitCode;
+                }
+                catch (OperationCanceledException ex)
+                {
+                    LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_CANCELED", $"RequestId={requestId} Exception={ex.GetType().Name} Delivery=Unknown");
+                    return CommandExitCodes.CommandCanceled;
+                }
+                catch (Exception ex)
+                {
+                    LogData.LogLifecycle("FORWARDER", "FORWARD_ONLY_EXCEPTION", $"RequestId={requestId} Exception={ex.GetType().Name} Message={EscapeForLifecycle(ex.Message)} Delivery=Unknown");
+                    return CommandExitCodes.CommandFailed;
+                }
+                finally
+                {
+                    Console.CancelKeyPress -= cancelHandler;
+                }
+            }
+        }
+
         private static PipeCommandResponse ForwardToPrimaryInstance(string[] args)
         {
             try
@@ -1125,16 +1212,36 @@ namespace JokiAutomation
         // silently a no-op for an unexpected command.
         private static async Task<int> ExecutePositionCommandAsync(Form1 form, PipelineCommand command)
         {
+            if (command?.TaskAction == SceneTaskAction.PtzPresetMoveAndCompletion)
+            {
+                CanonRemoteControl.PresetCompletionResult completion = await form.ExecuteScenePresetAsync(
+                    command.TaskNumber, command.TaskTimeout ?? TimeSpan.FromSeconds(30), command.CancellationToken).ConfigureAwait(false);
+                command.ExecutionResult = completion;
+                return completion.Outcome == CanonRemoteControl.PresetCompletionOutcome.Completed && completion.MovementObserved && completion.MovementStopped
+                    ? CommandExitCodes.Success : completion.Cancelled ? CommandExitCodes.CommandCanceled : CommandExitCodes.CommandFailed;
+            }
             if (command?.TaskAction == SceneTaskAction.PtzPresetMove)
             {
-                CanonPtzCommon.CommandResult recall = await form.RecallScenePresetAsync(command.TaskNumber, command.TaskTicket, command.CancellationToken).ConfigureAwait(false);
-                command.ExecutionResult = recall;
-                return recall != null && recall.Success ? CommandExitCodes.Success : CommandExitCodes.CommandFailed;
+                if (command.TaskTicket == null) throw new InvalidOperationException("PTZ ticket fehlt");
+                CanonRemoteControl.PresetCompletionResult completion = await form.ExecuteScenePresetAsync(
+                    command.TaskNumber, command.TaskTicket.PtzCompletionTimeout ?? TimeSpan.FromSeconds(30), command.CancellationToken).ConfigureAwait(false);
+                command.TaskTicket.PtzCompletion.TrySetResult(completion);
+                CanonPtzCommon.CommandResult recall = completion.CommandAccepted
+                    ? CanonPtzCommon.CommandResult.Ok("RecallPreset")
+                    : CanonPtzCommon.CommandResult.Fail("RecallPreset", completion.Error ?? "Preset-Recall fehlgeschlagen", exception: completion.Exception);
+                command.TaskTicket.PtzRecall.TrySetResult(recall);
+                command.ExecutionResult = completion;
+                return completion.Outcome == CanonRemoteControl.PresetCompletionOutcome.Completed && completion.MovementObserved && completion.MovementStopped
+                    ? CommandExitCodes.Success : completion.Cancelled ? CommandExitCodes.CommandCanceled : CommandExitCodes.CommandFailed;
             }
             if (command?.TaskAction == SceneTaskAction.PtzCompletion)
             {
-                CanonRemoteControl.PresetCompletionResult completion = await form.AwaitScenePresetCompletionAsync(
-                    command.TaskTicket, command.TaskTimeout ?? TimeSpan.FromSeconds(30), command.CancellationToken).ConfigureAwait(false);
+                Task<CanonRemoteControl.PresetCompletionResult> completionTask = command.TaskTicket?.PtzCompletion.Task;
+                if (completionTask == null || !completionTask.IsCompleted)
+                {
+                    return CommandExitCodes.CommandFailed;
+                }
+                CanonRemoteControl.PresetCompletionResult completion = await completionTask.ConfigureAwait(false);
                 command.ExecutionResult = completion;
                 return completion.Outcome == CanonRemoteControl.PresetCompletionOutcome.Completed && completion.MovementObserved && completion.MovementStopped
                     ? CommandExitCodes.Success : completion.Cancelled ? CommandExitCodes.CommandCanceled : CommandExitCodes.CommandFailed;
@@ -1334,9 +1441,9 @@ namespace JokiAutomation
                     || string.Equals(normalizedCommandName, "LesungMulti", StringComparison.OrdinalIgnoreCase))
                 {
                     ATEMControl.VideoSource pipSource = ATEMControl.VideoSource.Input2;
-                    if (dispatchArguments.Count >= 3)
+                    if (dispatchArguments.Count >= 2 && !string.IsNullOrWhiteSpace(dispatchArguments[1]))
                     {
-                        char pipCode = char.ToUpperInvariant(dispatchArguments[2].Trim()[0]);
+                        char pipCode = char.ToUpperInvariant(dispatchArguments[1].Trim()[0]);
                         pipSource = pipCode == 'G' ? ATEMControl.VideoSource.Input2
                             : pipCode == 'K' ? ATEMControl.VideoSource.Input4
                             : pipCode == 'L' ? ATEMControl.VideoSource.Input1
@@ -1462,7 +1569,6 @@ namespace JokiAutomation
                     default: coverSource = ATEMControl.VideoSource.Input3; break;
                 }
 
-                string ptzTicketKey = "ptz:" + sceneId.ToString("N");
                 var tasks = new List<PipelineCommand>();
                 if (!string.IsNullOrEmpty(audioProfile))
                 {
@@ -1474,20 +1580,18 @@ namespace JokiAutomation
                         cancellationToken, taskTicketKey: "audio-position:" + sceneId.ToString("N"), dependsOn: "position-audio-enqueue"));
                 }
 
-                string coverDependency = tasks.Count > 0 ? "position-audio-completion" : null;
-                var coverDepends = coverDependency == null ? Array.Empty<string>() : new[] { coverDependency };
+                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
+                    "position-pip-off", CommandPipeline.Video, SceneTaskAction.PictureInPicture, dispatchArguments,
+                    cancellationToken, taskFlag: false));
                 tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
                     "position-cover", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
-                    cancellationToken, taskNumber: (int)coverSource, dependsOn: coverDepends));
+                    cancellationToken, taskNumber: (int)coverSource, dependsOn: "position-pip-off"));
                 tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
-                    "position-move", CommandPipeline.Position, SceneTaskAction.PtzPresetMove, dispatchArguments,
-                    cancellationToken, taskNumber: presetNumber, taskTicketKey: ptzTicketKey, dependsOn: "position-cover"));
-                tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
-                    "position-complete", CommandPipeline.Position, SceneTaskAction.PtzCompletion, dispatchArguments,
-                    cancellationToken, taskTimeout: TimeSpan.FromSeconds(30), taskTicketKey: ptzTicketKey, dependsOn: "position-move"));
+                    "position-move", CommandPipeline.Position, SceneTaskAction.PtzPresetMoveAndCompletion, dispatchArguments,
+                    cancellationToken, taskNumber: presetNumber, taskTimeout: TimeSpan.FromSeconds(30), dependsOn: "position-cover"));
                 tasks.Add(CreateTaskGraphCommand(sceneId, requestId, originalExternalRequestId, request.Source,
                     "position-final", CommandPipeline.Video, SceneTaskAction.AtemProgramSwitch, dispatchArguments,
-                    cancellationToken, taskNumber: (int)ATEMControl.VideoSource.Input3, dependsOn: "position-complete"));
+                    cancellationToken, taskNumber: (int)ATEMControl.VideoSource.Input3, dependsOn: "position-move"));
 
                 LogData.LogLifecycle("DISPATCHER", "SCENE_PLAN_MAPPED",
                     $"SceneId={sceneId} ExternalRequestId={originalExternalRequestId} InternalRequestId={requestId:N} ExternalRequestIdWasGuid={externalRequestIdWasGuid} Scene={normalizedCommandName} Pipeline=TaskGraph Tasks={tasks.Count} Position={positionName} Profile={profileCode}");
@@ -3011,12 +3115,18 @@ namespace JokiAutomation
                 : pipeName;
         }
 
-        public async Task<PipeCommandResponse> ForwardAsync(string[] args, CancellationToken token)
+        public async Task<PipeCommandResponse> ForwardAsync(
+            string[] args,
+            CancellationToken token,
+            int maxConnectAttempts = 3,
+            CommandWaitMode? waitModeOverride = null)
         {
+            if (maxConnectAttempts < 1) throw new ArgumentOutOfRangeException(nameof(maxConnectAttempts));
+
             string requestId = Guid.NewGuid().ToString("N");
             string argsText = SingleInstanceCommandProtocol.FormatArgs(args);
 
-            CommandWaitMode waitMode = ResolveWaitModeFromEnvironment();
+            CommandWaitMode waitMode = waitModeOverride ?? ResolveWaitModeFromEnvironment();
             string source = ResolveSourceFromEnvironment();
             int responseTimeoutMs = waitMode == CommandWaitMode.HandoffOnly
                 ? SingleInstanceCommandConstants.PipeAckTimeoutMs
@@ -3035,7 +3145,7 @@ namespace JokiAutomation
 
             Exception lastException = null;
 
-            for (int attempt = 1; attempt <= 3; attempt++)
+            for (int attempt = 1; attempt <= maxConnectAttempts; attempt++)
             {
                 token.ThrowIfCancellationRequested();
                 LogData.LogLifecycle("FORWARDER", "PIPE_CONNECT_ATTEMPT", $"RequestId={requestId} Attempt={attempt}");
@@ -3050,12 +3160,17 @@ namespace JokiAutomation
                             await pipe.ConnectAsync(connectCts.Token).ConfigureAwait(false);
                         }
                     }
+                    catch (OperationCanceledException ex) when (token.IsCancellationRequested && maxConnectAttempts == 1)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "PIPE_CANCELED", $"RequestId={requestId} Attempt={attempt} Delivery=NotSent");
+                        return new PipeCommandResponse { RequestId = requestId, ExitCode = CommandExitCodes.CommandCanceled, Accepted = false, Completed = false, State = PipeCommandStates.Rejected, Message = "Forward-only operation canceled before connection." };
+                    }
                     catch (OperationCanceledException ex) when (!token.IsCancellationRequested)
                     {
                         lastException = ex;
                         LogData.LogLifecycle("FORWARDER", "PIPE_CONNECT_TIMEOUT", $"RequestId={requestId} Attempt={attempt}");
 
-                        if (attempt < 3)
+                        if (attempt < maxConnectAttempts)
                         {
                             LogData.LogLifecycle("FORWARDER", "PIPE_CONNECT_RETRY", $"RequestId={requestId} Attempt={attempt}");
                             await Task.Delay(150, token).ConfigureAwait(false);
@@ -3067,7 +3182,7 @@ namespace JokiAutomation
                     catch (Exception ex)
                     {
                         lastException = ex;
-                        if (attempt < 3)
+                        if (attempt < maxConnectAttempts)
                         {
                             LogData.LogLifecycle("FORWARDER", "PIPE_CONNECT_RETRY", $"RequestId={requestId} Attempt={attempt}");
                             await Task.Delay(150, token).ConfigureAwait(false);
@@ -3083,6 +3198,11 @@ namespace JokiAutomation
                     try
                     {
                         await SingleInstanceCommandProtocol.WriteMessageAsync(pipe, requestPayload, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException ex) when (token.IsCancellationRequested && maxConnectAttempts == 1)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "PIPE_WRITE_CANCELED", $"RequestId={requestId} Exception={ex.GetType().Name} Delivery=Unknown");
+                        return new PipeCommandResponse { RequestId = requestId, ExitCode = CommandExitCodes.CommandCanceled, Accepted = false, Completed = false, State = PipeCommandStates.Rejected, Message = "Forward-only write canceled; delivery status unknown." };
                     }
                     catch (Exception ex)
                     {
@@ -3101,6 +3221,11 @@ namespace JokiAutomation
                             byte[] responsePayload = await SingleInstanceCommandProtocol.ReadMessageAsync(pipe, responseCts.Token).ConfigureAwait(false);
                             response = SingleInstanceCommandProtocol.Deserialize<PipeCommandResponse>(responsePayload);
                         }
+                    }
+                    catch (OperationCanceledException ex) when (token.IsCancellationRequested && maxConnectAttempts == 1)
+                    {
+                        LogData.LogLifecycle("FORWARDER", "PIPE_ACK_CANCELED", $"RequestId={requestId} Delivery=Unknown");
+                        return new PipeCommandResponse { RequestId = requestId, Accepted = false, Completed = false, State = PipeCommandStates.Rejected, ExitCode = CommandExitCodes.CommandCanceled, Message = "Forward-only operation canceled after request write; delivery status unknown." };
                     }
                     catch (OperationCanceledException ex) when (!token.IsCancellationRequested)
                     {
@@ -3669,13 +3794,16 @@ namespace JokiAutomation
         AudioCompletion,
         AtemProgramSwitch,
         PtzPresetMove,
-        PtzCompletion
+        PtzCompletion,
+        PtzPresetMoveAndCompletion
     }
 
     internal sealed class SceneTaskTicket
     {
         public TaskCompletionSource<Task> AudioCompletion { get; } = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<CanonPtzCommon.CommandResult> PtzRecall { get; } = new TaskCompletionSource<CanonPtzCommon.CommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<CanonRemoteControl.PresetCompletionResult> PtzCompletion { get; } = new TaskCompletionSource<CanonRemoteControl.PresetCompletionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TimeSpan? PtzCompletionTimeout { get; set; }
     }
 
     internal sealed class PipelineCommand
@@ -4408,6 +4536,7 @@ namespace JokiAutomation
                     return pipeline == CommandPipeline.Audio;
                 case SceneTaskAction.PtzPresetMove:
                 case SceneTaskAction.PtzCompletion:
+                case SceneTaskAction.PtzPresetMoveAndCompletion:
                     return pipeline == CommandPipeline.Position;
                 default:
                     return action == SceneTaskAction.None;
@@ -4479,6 +4608,14 @@ namespace JokiAutomation
                         tickets.Add(command.TaskTicketKey, ticket);
                     }
                     command.TaskTicket = ticket;
+                    if (command.TaskAction == SceneTaskAction.PtzCompletion)
+                    {
+                        TimeSpan timeout = command.TaskTimeout ?? TimeSpan.FromSeconds(30);
+                        if (!ticket.PtzCompletionTimeout.HasValue || timeout < ticket.PtzCompletionTimeout.Value)
+                        {
+                            ticket.PtzCompletionTimeout = timeout;
+                        }
+                    }
                 }
             }
 

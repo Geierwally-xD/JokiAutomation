@@ -4,6 +4,7 @@ using System.Windows;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("JokiAutomation.Tests")]
+[assembly: InternalsVisibleTo("JokiAutomation")]
 [assembly: AssemblyTitle("CanonRemoteControl")]
 [assembly: AssemblyDescription("Canon CRN-100 Remote Control für PowerPoint Präsentationen")]
 [assembly: AssemblyConfiguration("")]

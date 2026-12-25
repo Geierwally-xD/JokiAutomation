@@ -34,15 +34,26 @@ case "$1" in
     pkill -9 RasPiAutomation
     ;;
 
-10|11|20|21|30|31|40|41|42|43|44|50|52|60|61|62|63)
+10|11|20|21|30|31|40|41|42|43|44|52|60|61|62|63)
     start_app "$1" "$2"
     ;;
 
 50)
-    start_app "$1" "$2"
-
     if [ "$2" = "15" ]; then
-        shutdown -h now
+        sudo chmod 755 "$APP"
+        sudo nice -15 "$APP" "$1" "$2"
+        shutdownCommandExit=$?
+
+        if [ "$shutdownCommandExit" -eq 0 ]; then
+            echo "Shutdown accepted"
+            sync
+            shutdown -h now
+        else
+            echo "Shutdown rejected"
+            exit "$shutdownCommandExit"
+        fi
+    else
+        start_app "$1" "$2"
     fi
     ;;
 

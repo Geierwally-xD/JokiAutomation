@@ -575,11 +575,72 @@ namespace CanonRemoteControl
                 }
 
                 // Fallback ohne session
-                return await SendControlParametersAsync($"p={presetNumber}", $"RecallPreset{presetNumber}");
+                return await SendCgiRequestAsync($"control.cgi?p={presetNumber}", $"RecallPreset{presetNumber}");
             }
             finally
             {
                 _sessionSemaphore.Release();
+            }
+        }
+
+        internal Task<CommandResult> RecallPresetBoundedAsync(int presetNumber, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            return SendBoundedPresetControlAsync($"p={presetNumber}", $"RecallPreset{presetNumber}", timeout, cancellationToken);
+        }
+
+        internal Task<CommandResult> StopPresetBoundedAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            return SendBoundedPresetControlAsync("p.action=stop", "StopPreset", timeout, cancellationToken);
+        }
+
+        private async Task<CommandResult> SendBoundedPresetControlAsync(
+            string parameterQuery, string commandName, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            if (timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
+
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                deadline.CancelAfter(timeout);
+                await _sessionSemaphore.WaitAsync(deadline.Token).ConfigureAwait(false);
+                try
+                {
+                    deadline.Token.ThrowIfCancellationRequested();
+                    if (!IsConnected)
+                    {
+                        return CommandResult.Fail(commandName, "Nicht verbunden");
+                    }
+
+                    string path = string.IsNullOrEmpty(_sessionId)
+                        ? $"control.cgi?{parameterQuery}"
+                        : $"control.cgi?s={_sessionId}&{parameterQuery}";
+                    string url = $"{_baseUrl}/-wvhttp-01-/{path}";
+                    DebugLog($"{commandName}: GET {SanitizeForLog(url)}");
+                    try
+                    {
+                        using (var response = await _httpClient.GetAsync(url, deadline.Token).ConfigureAwait(false))
+                        {
+                            string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            deadline.Token.ThrowIfCancellationRequested();
+                            int? livescopeStatus = GetLivescopeStatus(response);
+                            if (response.IsSuccessStatusCode && (!livescopeStatus.HasValue || livescopeStatus.Value == 0))
+                            {
+                                return CommandResult.Ok(commandName, "OK", response.StatusCode, body);
+                            }
+
+                            return CommandResult.Fail(commandName,
+                                $"HTTP/Livescope Fehler: HTTP {(int)response.StatusCode}, Livescope {livescopeStatus}",
+                                response.StatusCode, body);
+                        }
+                    }
+                    catch (HttpRequestException ex)
+                    {
+                        return CommandResult.Fail(commandName, "Netzwerkfehler", exception: ex);
+                    }
+                }
+                finally
+                {
+                    _sessionSemaphore.Release();
+                }
             }
         }
 

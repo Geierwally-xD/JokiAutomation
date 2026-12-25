@@ -77,6 +77,52 @@ namespace JokiAutomation.Tests.Unit
             Assert.That(atemAction, Is.True, $"{commandName}: ATEM graph action required.");
         }
 
+        [TestCase("Gebet", "G", 2)]
+        [TestCase("Gebet", "K", 4)]
+        [TestCase("Gebet", "L", 1)]
+        [TestCase("Gebet", "A", 3)]
+        [TestCase("BandMulti", "G", 2)]
+        [TestCase("BandMulti", "K", 4)]
+        [TestCase("BandMulti", "L", 1)]
+        [TestCase("BandMulti", "A", 3)]
+        [TestCase("LesungMulti", "G", 2)]
+        [TestCase("LesungMulti", "K", 4)]
+        [TestCase("LesungMulti", "L", 1)]
+        [TestCase("LesungMulti", "A", 3)]
+        [TestCase("LesungMulti", "k", 4)]
+        [TestCase("Gebet", null, 2)]
+        [TestCase("Gebet", "", 2)]
+        [TestCase("Gebet", " ", 2)]
+        [TestCase("Gebet", "X", 2)]
+        public void CreateLegacyScenePlan_Multiview_UsesRequestedPipSource(string commandName, string pipCode, int expectedInput)
+        {
+            Type programType = typeof(CommandExitCodes).Assembly.GetType("JokiAutomation.Program");
+            MethodInfo createLegacyScenePlan = programType.GetMethod("CreateLegacyScenePlan", BindingFlags.NonPublic | BindingFlags.Static);
+            var request = new SceneDispatchRequest
+            {
+                ExternalRequestId = "pip-test",
+                Source = "TEST",
+                CommandName = commandName,
+                Arguments = pipCode == null ? new[] { commandName } : new[] { commandName, pipCode }
+            };
+
+            var scenePlan = (ScenePlan)createLegacyScenePlan.Invoke(null, new object[] { null, request, CancellationToken.None });
+            PipelineCommand pipOn = null;
+            foreach (PipelineCommand task in scenePlan.TaskCommands)
+            {
+                if (task.CommandId == "pip-on")
+                {
+                    Assert.That(pipOn, Is.Null, "Expected exactly one PiP enable task.");
+                    pipOn = task;
+                }
+            }
+
+            Assert.That(pipOn, Is.Not.Null);
+            Assert.That(pipOn.TaskAction, Is.EqualTo(SceneTaskAction.PictureInPicture));
+            Assert.That(pipOn.TaskFlag, Is.True);
+            Assert.That(pipOn.TaskNumber, Is.EqualTo(expectedInput));
+        }
+
         [TestCase("Predigt")]
         [TestCase("Gebet")]
         [TestCase("Band")]

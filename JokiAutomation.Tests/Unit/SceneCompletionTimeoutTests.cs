@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using JokiAutomation;
@@ -9,13 +8,22 @@ namespace JokiAutomation.Tests.Unit
 {
     [TestFixture]
     [Category("Unit.TaskGraph")]
+    [Apartment(ApartmentState.STA)]
     public sealed class SceneCompletionTimeoutTests
     {
         private static readonly TimeSpan WaitTimeout = TimeSpan.FromMilliseconds(40);
+        private Form1 _waitSubject;
 
-        private static Form1 CreateWaitSubject()
+        private Form1 CreateWaitSubject()
         {
-            return (Form1)FormatterServices.GetUninitializedObject(typeof(Form1));
+            return _waitSubject = new Form1(initializeHardware: false);
+        }
+
+        [TearDown]
+        public void DisposeWaitSubject()
+        {
+            _waitSubject?.Dispose();
+            _waitSubject = null;
         }
 
         [Test]
